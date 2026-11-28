@@ -30,12 +30,25 @@ final class MediaRenderer: ObservableObject {
 
     /// 推一个 URL 到音箱并开始播放（SetAVTransportURI + Play）
     func play(url: String, metadata: String = "") async throws {
-        try await soap.call(serviceType: Self.avTransportType, controlPath: avTransportPath,
-                            action: "SetAVTransportURI",
-                            args: [("InstanceID", "0"), ("CurrentURI", url), ("CurrentURIMetaData", metadata)])
-        try await soap.call(serviceType: Self.avTransportType, controlPath: avTransportPath,
-                            action: "Play",
-                            args: [("InstanceID", "0"), ("Speed", "1")])
+        logd("Render", "SetAVTransportURI → http://\(host):\(port)\(avTransportPath) url=\(url.prefix(100))")
+        do {
+            let r1 = try await soap.call(serviceType: Self.avTransportType, controlPath: avTransportPath,
+                                action: "SetAVTransportURI",
+                                args: [("InstanceID", "0"), ("CurrentURI", url), ("CurrentURIMetaData", metadata)])
+            logd("Render", "SetAVTransportURI OK: \(String(r1.prefix(200)).replacingOccurrences(of: "\n", with: " "))")
+        } catch {
+            logd("Render", "SetAVTransportURI ❌ \(error)")
+            throw error
+        }
+        do {
+            let r2 = try await soap.call(serviceType: Self.avTransportType, controlPath: avTransportPath,
+                                action: "Play",
+                                args: [("InstanceID", "0"), ("Speed", "1")])
+            logd("Render", "Play OK: \(String(r2.prefix(200)).replacingOccurrences(of: "\n", with: " "))")
+        } catch {
+            logd("Render", "Play ❌ \(error)")
+            throw error
+        }
         startPolling()
     }
 

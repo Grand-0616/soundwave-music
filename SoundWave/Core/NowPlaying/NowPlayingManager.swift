@@ -60,6 +60,24 @@ final class NowPlayingManager {
         }
     }
 
+    /// 手机本机播放模式刷新锁屏卡片
+    @MainActor
+    func updateFromLocal(title: String, artist: String, album: String, position: Double, duration: Double, playing: Bool) {
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: title.isEmpty ? "未知曲目" : title,
+            MPMediaItemPropertyArtist: artist,
+            MPMediaItemPropertyAlbumTitle: album,
+            MPMediaItemPropertyPlaybackDuration: max(duration, 0.1),
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: position,
+            MPNowPlayingInfoPropertyPlaybackRate: playing ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue
+        ]
+        if let art = PlayerController.shared.currentArtwork {
+            info[MPMediaItemPropertyArtwork] = art
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
     func clear() {
         Task { @MainActor in
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil

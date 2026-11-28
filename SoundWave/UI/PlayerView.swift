@@ -8,6 +8,12 @@ struct PlayerView: View {
     @EnvironmentObject var theme: ThemeManager
     @State private var art: UIImage?
     @State private var draggingProgress: Double?
+    @ObservedObject private var local = LocalPlayer.shared
+
+    // 统一进度源：手机模式取 LocalPlayer，音箱模式取 renderer
+    private var posSec: Int { player.output == .phone ? Int(local.positionSeconds) : renderer.positionSeconds }
+    private var durSec: Int { player.output == .phone ? Int(local.durationSeconds) : renderer.durationSeconds }
+    private var isReallyPlaying: Bool { player.output == .phone ? local.isPlaying : renderer.transportState == "PLAYING" }
 
     var body: some View {
         ZStack {
@@ -33,16 +39,37 @@ struct PlayerView: View {
             .animation(.easeInOut(duration: 0.6), value: player.currentTitle)
 
             VStack(spacing: 0) {
-                // 顶部：下拉把手 + 设备徽章
-                HStack {
+                // 顶部：下拉把手 + 输出切换
+                HStack(spacing: 8) {
                     Spacer()
-                    Text(DeviceStore.shared.selectedRenderer?.name ?? "立体声组合")
-                        .font(.caption2.weight(.semibold)).foregroundColor(.white.opacity(0.75))
+                    Menu {
+                        ForEach(PlayerController.Output.allCases, id: \.self) { o in
+                            Button {
+                                Task { await player.setOutput(o) }
+                            } label: {
+                                Label(o.rawValue,
+                                      systemImage: (player.output == o ? "checkmark" : (o == .phone ? "iphone" : "hifispeaker.2.fill")))
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: player.output == .phone ? "iphone" : "hifispeaker.2.fill")
+                            Text(player.output == .phone ? "手机" : (DeviceStore.shared.selectedRenderer?.name ?? "立体声组合"))
+                        }
+                        .font(.caption2.weight(.semibold)).foregroundColor(.white.opacity(0.9))
                         .padding(.horizontal, 11).padding(.vertical, 5)
-                        .background(Capsule().fill(.white.opacity(0.12)))
+                        .background(Capsule().fill(.white.opacity(0.14)))
+                    }
                     Spacer()
                 }
                 .padding(.top, 14)
+
+                if let err = player.lastPlayError {
+                    Text(err)
+                        .font(.caption2).foregroundColor(.orange)
+                        .padding(.horizontal, 20).padding(.top, 8)
+                        .lineLimit(2)
+                }
 
                 // 大封面
                 ZStack {
@@ -79,12 +106,12 @@ struct PlayerView: View {
                         onScrub: { v in draggingProgress = v },
                         onCommit: { v in
                             draggingProgress = nil
-                            Task { try? await renderer.seek(toSeconds: Int(v * Double(max(renderer.durationSeconds, 1)))) }
+                            Task { await player.seek(toSeconds: v * Double(max(durSec, 1))) }
                         })
                     HStack {
-                        Text(timeStr(renderer.positionSeconds))
+                        Text(timeStr(posSec))
                         Spacer()
-                        Text("-" + timeStr(max(renderer.durationSeconds - renderer.positionSeconds, 0)))
+                        Text("-" + timeStr(max(durSec - posSec, 0)))
                     }
                     .font(.caption.monospacedDigit())
                     .foregroundColor(.white.opacity(0.55))
@@ -104,10 +131,10 @@ struct PlayerView: View {
                             Circle().fill(
                                 LinearGradient(colors: [Color.accentColor.opacity(0.95), Color.accentColor.opacity(0.65)],
                                                startPoint: .top, endPoint: .bottom))
-                            Image(systemName: renderer.transportState == "PLAYING" ? "pause.fill" : "play.fill")
+                            Image(systemName: isReallyPlaying ? "pause.fill" : "play.fill")
                                 .font(.system(size: 30, weight: .bold))
                                 .foregroundColor(.white)
-                                .offset(x: renderer.transportState == "PLAYING" ? 0 : 2)
+                                .offset(x: isReallyPlaying ? 0 : 2)
                         }
                         .frame(width: 74, height: 74)
                         .shadow(color: Color.accentColor.opacity(0.45), radius: 18, y: 8)
@@ -157,8 +184,8 @@ struct PlayerView: View {
 
     private var progressValue: Double {
         if let d = draggingProgress { return d }
-        guard renderer.durationSeconds > 0 else { return 0 }
-        return min(1, Double(renderer.positionSeconds) / Double(renderer.durationSeconds))
+        guard durSec > 0 else { return 0 }
+        return min(1, Double(posSec) / Double(durSec))
     }
 
     private func controlPill(icon: String, text: String, action: @escaping () -> Void) -> some View {

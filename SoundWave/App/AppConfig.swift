@@ -23,4 +23,9 @@ enum AppConfig {
         get { d.string(forKey: "contentDirControlPath") ?? "/upnp/control/ContentDirectory" }
         set { d.set(newValue, forKey: "contentDirControlPath") }
     }
+    /// 播放输出：音箱 (DLNA) / 手机
+    static var outputRaw: String {
+        get { d.string(forKey: "outputRaw") ?? "音箱 (DLNA)" }
+        set { d.set(newValue, forKey: "outputRaw") }
+    }
 }

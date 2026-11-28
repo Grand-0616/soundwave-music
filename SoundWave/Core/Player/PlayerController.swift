@@ -2,10 +2,15 @@ import Foundation
 import UIKit
 import MediaPlayer
 
-/// 播放编排：队列管理 + 推流到音箱 + 锁屏集成
+/// 播放编排：队列管理 + 推流到音箱/手机本机 + 锁屏集成
 @MainActor
 final class PlayerController: ObservableObject {
     static let shared = PlayerController()
+
+    enum Output: String, CaseIterable {
+        case speaker = "音箱 (DLNA)"
+        case phone = "手机"
+    }
 
     @Published var queue: [MediaItem] = []
     @Published var currentIndex: Int = 0
@@ -14,17 +19,25 @@ final class PlayerController: ObservableObject {
     @Published var currentTitle: String = ""
     @Published var currentArtist: String = ""
     @Published var currentAlbum: String = ""
+    @Published var output: Output {
+        didSet { AppConfig.outputRaw = output.rawValue }
+    }
+    /// 最近一次播放错误（播放页显示）
+    @Published var lastPlayError: String?
 
     private let renderer = MediaRenderer.shared
+    private let local = LocalPlayer.shared
 
     private init() {
+        output = Output(rawValue: AppConfig.outputRaw) ?? .speaker
         NowPlayingManager.shared.setupCommands()
         let np = NowPlayingManager.shared
-        np.onPlay = { [weak self] in Task { try? await self?.renderer.resume() } }
-        np.onPause = { [weak self] in Task { try? await self?.renderer.pause() } }
+        np.onPlay = { [weak self] in Task { await self?.resume() } }
+        np.onPause = { [weak self] in Task { await self?.pause() } }
         np.onNext = { [weak self] in Task { await self?.next() } }
         np.onPrev = { [weak self] in Task { await self?.previous() } }
-        np.onSeek = { [weak self] sec in Task { try? await self?.renderer.seek(toSeconds: Int(sec)) } }
+        np.onSeek = { [weak self] sec in Task { await self?.seek(toSeconds: sec) } }
+        local.onEnded = { [weak self] in Task { await self?.next() } }
     }
 
     /// 播放一个曲目列表，从指定索引开始
@@ -47,11 +60,24 @@ final class PlayerController: ObservableObject {
         currentArtist = item.artist ?? ""
         currentAlbum = item.album ?? ""
         isPlaying = true
+        lastPlayError = nil
         loadArtwork(item)
+
+        if output == .phone {
+            local.play(url: url)
+            updateLocalNowPlaying()
+            return
+        }
+        // 音箱推流
         do {
             try await renderer.play(url: url)
         } catch {
-            print("play error: \(error)")
+            logd("Play", "推流失败: \(error)")
+            lastPlayError = "音箱推流失败：\(error.localizedDescription)"
+            // 自动降级到手机播放
+            logd("Play", "自动切换到手机播放")
+            output = .phone
+            local.play(url: url)
         }
     }
 
@@ -78,20 +104,57 @@ final class PlayerController: ObservableObject {
     }
 
     func togglePlayPause() async {
-        if isPlaying {
-            try? await renderer.pause()
-            isPlaying = false
+        if isPlaying { await pause() } else { await resume() }
+    }
+
+    private func pause() async {
+        isPlaying = false
+        if output == .phone {
+            local.pause()
         } else {
-            try? await renderer.resume()
-            isPlaying = true
+            try? await renderer.pause()
         }
     }
 
-    /// 定时停止（分钟）
-    func scheduleStop(afterMinutes: Int) {
-        Task {
-            try? await Task.sleep(nanoseconds: UInt64(afterMinutes) * 60_000_000_000)
-            try? await renderer.stop()
+    private func resume() async {
+        isPlaying = true
+        if output == .phone {
+            local.resume()
+        } else {
+            try? await renderer.resume()
         }
+    }
+
+    func seek(toSeconds: Double) async {
+        if output == .phone {
+            local.seek(toSeconds: toSeconds)
+        } else {
+            try? await renderer.seek(toSeconds: Int(toSeconds))
+        }
+    }
+
+    func stopAll() async {
+        local.stop()
+        try? await renderer.stop()
+        isPlaying = false
+    }
+
+    /// 切换输出（正在播放时无缝接管）
+    func setOutput(_ o: Output) async {
+        guard o != output else { return }
+        let wasPlaying = isPlaying
+        if output == .phone { local.stop() } else { try? await renderer.stop() }
+        output = o
+        if wasPlaying && queue.indices.contains(currentIndex) {
+            await playCurrent()
+        }
+    }
+
+    /// 手机模式刷新锁屏（每次曲目切换调；进度由系统根据 rate 自推）
+    private func updateLocalNowPlaying() {
+        NowPlayingManager.shared.updateFromLocal(
+            title: currentTitle, artist: currentArtist, album: currentAlbum,
+            position: local.positionSeconds, duration: local.durationSeconds,
+            playing: local.isPlaying)
     }
 }
