@@ -48,9 +48,13 @@ struct DeviceManagerView: View {
                 Label("手动添加音箱", systemImage: "plus.circle")
             }
         } header: {
-            Text("播放设备（音箱）")
+            Text(store.scanning ? "扫描中（约 10 秒）…" : "播放设备（音箱）")
         } footer: {
-            Text("扫描自动发现局域网内 DLNA 设备；华为 Sound 若扫不到，手动输入 IP:端口。")
+            if let msg = store.lastScanSummary {
+                Text(msg)
+            } else {
+                Text("扫描自动发现局域网内 DLNA 设备；扫描不到就手动输入 IP:端口。")
+            }
         }
     }
 

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 专辑详情页：曲目列表 + 一键推整张专辑到音箱
+/// 专辑详情页：模糊封面头图 + 悬浮操作条 + 曲目列表
 struct AlbumDetailView: View {
     @EnvironmentObject var library: LibraryStore
     @EnvironmentObject var player: PlayerController
@@ -13,43 +13,75 @@ struct AlbumDetailView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .bottom, spacing: 14) {
-                    RoundedRectangle(cornerRadius: 13)
-                        .fill(LinearGradient(colors: [.gray.opacity(0.4), .gray.opacity(0.2)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                        .frame(width: 116, height: 116)
-                        .overlay {
-                            if let art { Image(uiImage: art).resizable().scaledToFill() }
-                            else { Image(systemName: "music.note").font(.system(size: 30)).foregroundColor(.secondary) }
+            VStack(alignment: .leading, spacing: 16) {
+                // 头图区：模糊背景 + 封面 + 标题
+                ZStack(alignment: .bottomLeading) {
+                    // 模糊背景
+                    GeometryReader { geo in
+                        Group {
+                            if let art {
+                                Image(uiImage: art).resizable().scaledToFill()
+                                    .frame(width: geo.size.width, height: geo.size.height)
+                                    .blur(radius: 40).opacity(0.55)
+                            } else {
+                                LinearGradient(colors: [.indigo.opacity(0.35), .purple.opacity(0.2)],
+                                               startPoint: .top, endPoint: .bottom)
+                            }
                         }
-                        .clipShape(RoundedRectangle(cornerRadius: 13))
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(album.title).font(.title3.bold()).lineLimit(2)
-                        if let a = album.artist { Text(a).font(.subheadline).foregroundColor(.secondary) }
-                        Text("\(tracks.count) 首曲目").font(.caption).foregroundColor(.secondary)
+                        .overlay(LinearGradient(colors: [.clear, Color(.systemBackground).opacity(0.9)],
+                                                startPoint: .center, endPoint: .bottom))
+                        .clipped()
                     }
-                    Spacer()
-                }
-                .padding(.horizontal)
+                    .frame(height: 300)
+                    .ignoresSafeArea(edges: .top)
 
-                HStack(spacing: 10) {
+                    HStack(alignment: .bottom, spacing: 16) {
+                        ArtworkView(img: $art, uri: album.albumArtURI, corner: 14)
+                            .frame(width: 132, height: 132)
+                            .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(album.title).font(.title2.bold()).lineLimit(2)
+                            if let a = album.artist {
+                                Text(a).font(.subheadline).foregroundColor(.secondary).lineLimit(1)
+                            }
+                            Text("专辑 · \(tracks.count) 首")
+                                .font(.caption).foregroundColor(.secondary)
+                        }
+                    }
+                    .padding(.horizontal)
+                    .padding(.bottom, 12)
+                }
+                .frame(height: 300)
+
+                // 播放操作条
+                HStack(spacing: 12) {
                     Button {
                         Task { await player.play(tracks, startIndex: 0) }
                     } label: {
-                        Label("在音箱上播放", systemImage: "play.fill")
+                        Label("播放", systemImage: "play.fill")
                             .font(.subheadline.bold())
+                            .foregroundColor(.white)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(Capsule().fill(Color.accentColor))
-                            .foregroundColor(appearanceForeground)
+                            .padding(.vertical, 13)
+                            .background(
+                                Capsule().fill(
+                                    LinearGradient(colors: [Color.accentColor, Color.accentColor.opacity(0.75)],
+                                                   startPoint: .leading, endPoint: .trailing)))
+                            .shadow(color: Color.accentColor.opacity(0.35), radius: 10, y: 5)
                     }
                     Button {
                         Task { await player.play(tracks.shuffled(), startIndex: 0) }
                     } label: {
                         Image(systemName: "shuffle")
-                            .font(.system(size: 15, weight: .semibold))
-                            .frame(width: 48, height: 44)
-                            .background(Capsule().fill(Color(.secondarySystemBackground)))
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(.accentColor)
+                            .frame(width: 54, height: 48)
+                            .background(Capsule().fill(Color.accentColor.opacity(0.14)))
+                    }
+                    if let d = totalDuration {
+                        Text(d)
+                            .font(.caption.monospacedDigit()).foregroundColor(.secondary)
+                            .padding(.trailing, 6)
                     }
                 }
                 .padding(.horizontal)
@@ -59,29 +91,31 @@ struct AlbumDetailView: View {
                 } else {
                     VStack(spacing: 0) {
                         ForEach(Array(tracks.enumerated()), id: \.element.id) { idx, track in
-                            SongRow(item: track, index: idx, playlist: tracks)
+                            SongRow(item: track, index: idx, playlist: tracks, showIndex: true)
                         }
                     }
                 }
             }
-            .padding(.top, 8).padding(.bottom, 120)
+            .padding(.bottom, 130)
         }
-        .background(Color(.systemGroupedBackground).ignoresSafeArea())
+        .background(Color(.systemBackground).ignoresSafeArea())
         .navigationTitle(album.title)
         .navigationBarTitleDisplayMode(.inline)
         .task {
             tracks = await library.tracks(album: album)
             loading = false
-            if let u = album.albumArtURI, let url = URL(string: u),
-               let (data, _) = try? await URLSession.shared.data(from: url) {
-                art = UIImage(data: data)
-            }
         }
     }
 
-    private var appearanceForeground: Color {
-        Color(uiColor: UIColor { trait in
-            trait.userInterfaceStyle == .dark ? .black : .black
-        })
+    private var totalDuration: String? {
+        guard !tracks.isEmpty else { return nil }
+        var total = 0
+        for t in tracks {
+            let parts = (t.duration ?? "").split(separator: ":").compactMap { Int($0.prefix(2)) }
+            if parts.count == 3 { total += parts[0] * 3600 + parts[1] * 60 + parts[2] }
+        }
+        guard total > 0 else { return nil }
+        return total >= 3600 ? String(format: "%d小时%02d分", total / 3600, (total % 3600) / 60)
+                             : String(format: "%d分钟", total / 60)
     }
 }

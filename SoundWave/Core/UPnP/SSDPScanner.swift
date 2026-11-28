@@ -141,8 +141,8 @@ enum SSDPScanner {
     static let commonPorts: [Int] = [8200, 49494, 49152, 9790]
     static let commonDescPaths: [String] = ["/description.xml", "/rootDesc.xml"]
 
-    /// HTTP 直连探测：不依赖 SSDP，逐 IP 试常见端口/路径抓 description.xml（分批并发）
-    static func httpProbe(timeoutMs: Int = 1200) async -> [DeviceHit] {
+    /// HTTP 直连探测：不依赖 SSDP，逐 IP 试常见端口/路径抓 description.xml（端口级并发，每 IP 命中即停）
+    static func httpProbe(timeoutMs: Int = 900) async -> [DeviceHit] {
         let ips = localIPs()
         guard !ips.isEmpty else { return [] }
         let subnets = Set(ips.map { String($0.split(separator: ".").prefix(3).joined(separator: ".")) })
@@ -151,36 +151,38 @@ enum SSDPScanner {
             for i in 1...254 { candidates.append("\(sub).\(i)") }
         }
 
-        // 逐 IP 批并发：每 IP 同时试全部端口×路径，IP 间按批推进（批内 32 IP）
         var foundURLs: [String] = []
-        let batch = 32
-        var idx = 0
-        while idx < candidates.count {
-            let slice = candidates[idx..<min(idx + batch, candidates.count)]
-            await withTaskGroup(of: [String].self) { group in
-                for ip in slice {
-                    group.addTask {
-                        var hits: [String] = []
-                        for port in Self.commonPorts {
-                            for path in Self.commonDescPaths {
-                                let u = "http://\(ip):\(port)\(path)"
+        // 每 IP 一个任务（IP 级全并发，URLSession 自带连接限制），IP 内 8 个候选 URL 再并发
+        await withTaskGroup(of: String?.self) { group in
+            for ip in candidates {
+                group.addTask {
+                    let urls: [String] = {
+                        var u: [String] = []
+                        for port in Self.commonPorts { for path in Self.commonDescPaths { u.append("http://\(ip):\(port)\(path)") } }
+                        return u
+                    }()
+                    var hit: String? = nil
+                    await withTaskGroup(of: Bool.self) { sub in
+                        for (i, u) in urls.enumerated() {
+                            sub.addTask {
+                                guard hit == nil else { return false }
                                 var req = URLRequest(url: URL(string: u)!)
                                 req.timeoutInterval = Double(timeoutMs) / 1000.0
-                                if let (data, resp) = try? await URLSession.shared.data(for: req),
-                                   (resp as? HTTPURLResponse)?.statusCode == 200,
-                                   let body = String(data: data, encoding: .utf8),
-                                   body.contains("<deviceType>") || body.contains("friendlyName") {
-                                    hits.append(u)
-                                    return hits // 这个 IP 已命中，不用再试
-                                }
+                                guard let (data, resp) = try? await URLSession.shared.data(for: req),
+                                      (resp as? HTTPURLResponse)?.statusCode == 200,
+                                      let body = String(data: data, encoding: .utf8),
+                                      body.contains("<deviceType>") || body.contains("friendlyName") else { return false }
+                                return true
                             }
                         }
-                        return hits
+                        for (i, ok) in await sub.allResults().enumerated() where ok {
+                            if hit == nil { hit = urls[i] }
+                        }
                     }
+                    return hit
                 }
-                for await r in group { foundURLs.append(contentsOf: r) }
             }
-            idx += batch
+            for await r in group { if let r = r { foundURLs.append(r) } }
         }
 
         var hits: [DeviceHit] = []

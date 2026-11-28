@@ -1,150 +1,221 @@
 import SwiftUI
 
-/// 全屏播放页：封面 + 唱片 + 封面色氛围背景 + 毛玻璃控制层
+/// 全屏播放页：封面模糊氛围背景 + 大封面 + 自定义进度条（对标主流音乐 App）
 struct PlayerView: View {
     @Environment(\.dismiss) var dismiss
     @EnvironmentObject var player: PlayerController
     @EnvironmentObject var renderer: MediaRenderer
     @EnvironmentObject var theme: ThemeManager
     @State private var art: UIImage?
-    @State private var volumeSlider: Double = 0
+    @State private var draggingProgress: Double?
 
     var body: some View {
         ZStack {
-            // 氛围背景：中性深底 + 封面主色微染
-            theme.ambientColor
-                .opacity(theme.tintLevel.opacity)
-                .ignoresSafeArea()
-                .background(
-                    LinearGradient(colors: [
-                        Color(.systemGray6).opacity(0.9),
-                        Color(.systemBackground)
-                    ], startPoint: .top, endPoint: .bottom)
-                    .ignoresSafeArea()
-                )
+            // 氛围背景：封面放大模糊 + 深色压暗
+            GeometryReader { geo in
+                ZStack {
+                    if let art {
+                        Image(uiImage: art).resizable().scaledToFill()
+                            .frame(width: geo.size.width, height: geo.size.height)
+                            .blur(radius: 60)
+                            .scaleEffect(1.25)
+                            .opacity(0.55)
+                            .overlay(Color.black.opacity(0.45))
+                            .ignoresSafeArea()
+                    } else {
+                        LinearGradient(colors: [Color(red: 0.18, green: 0.16, blue: 0.24), .black],
+                                       startPoint: .top, endPoint: .bottom)
+                            .ignoresSafeArea()
+                    }
+                }
+            }
+            .ignoresSafeArea()
+            .animation(.easeInOut(duration: 0.6), value: player.currentTitle)
 
             VStack(spacing: 0) {
-                Capsule().fill(Color(.systemFill)).frame(width: 38, height: 5).padding(.top, 9)
+                // 顶部：下拉把手 + 设备徽章
                 HStack {
                     Spacer()
-                    Text("立体声组合 · \(renderer.transportState == "PLAYING" ? "拉流中" : "已暂停")")
-                        .font(.caption).foregroundColor(.secondary)
-                        .padding(.horizontal, 10).padding(.vertical, 4)
-                        .background(Capsule().fill(.ultraThinMaterial))
+                    Text(DeviceStore.shared.selectedRenderer?.name ?? "立体声组合")
+                        .font(.caption2.weight(.semibold)).foregroundColor(.white.opacity(0.75))
+                        .padding(.horizontal, 11).padding(.vertical, 5)
+                        .background(Capsule().fill(.white.opacity(0.12)))
                     Spacer()
                 }
-                .padding(.top, 12)
+                .padding(.top, 14)
 
-                // 封面 + 唱片
-                ZStack(alignment: .trailing) {
-                    RoundedRectangle(cornerRadius: 17)
-                        .fill(LinearGradient(colors: [.gray.opacity(0.5), .gray.opacity(0.28)],
-                                             startPoint: .topLeading, endPoint: .bottomTrailing))
-                        .frame(width: 215, height: 215)
-                        .overlay { if let art { Image(uiImage: art).resizable().scaledToFill() } }
-                        .clipShape(RoundedRectangle(cornerRadius: 17))
-                        .shadow(color: .black.opacity(0.5), radius: 26, y: 12)
-                    Circle()
-                        .fill(Color(.systemGray5))
-                        .frame(width: 108, height: 108)
-                        .overlay(
-                            Circle().fill(
-                                AngularGradient(colors: [Color(.systemGray4), Color(.systemGray6), Color(.systemGray4)],
-                                                center: .center))
-                                .rotationEffect(.degrees(renderer.transportState == "PLAYING" ? Double(renderer.positionSeconds % 360) : 0))
-                        )
-                        .overlay(Circle().stroke(Color(.systemGray3), lineWidth: 5))
-                        .overlay(Circle().fill(theme.ambientColor).frame(width: 30, height: 30))
-                        .offset(x: 46)
-                        .padding(.trailing, -12)
+                // 大封面
+                ZStack {
+                    if let art {
+                        Image(uiImage: art).resizable().scaledToFill()
+                            .clipShape(RoundedRectangle(cornerRadius: 20))
+                            .shadow(color: .black.opacity(0.6), radius: 30, y: 14)
+                    } else {
+                        RoundedRectangle(cornerRadius: 20)
+                            .fill(LinearGradient(colors: [Color.indigo.opacity(0.6), Color.purple.opacity(0.35)],
+                                                 startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .overlay(Image(systemName: "music.note").font(.system(size: 50)).foregroundColor(.white.opacity(0.8)))
+                            .shadow(color: .black.opacity(0.6), radius: 30, y: 14)
+                    }
                 }
-                .padding(.top, 22)
+                .frame(width: UIScreen.main.bounds.width - 96,
+                       height: UIScreen.main.bounds.width - 96)
+                .padding(.top, 34)
 
                 // 元信息
-                VStack(spacing: 5) {
+                VStack(spacing: 6) {
                     Text(player.currentTitle.isEmpty ? "未播放" : player.currentTitle)
                         .font(.title2.bold()).lineLimit(1)
+                        .foregroundColor(.white)
                     Text([player.currentArtist, player.currentAlbum].filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.subheadline).foregroundColor(.secondary).lineLimit(1)
+                        .font(.subheadline).foregroundColor(.white.opacity(0.62)).lineLimit(1)
                 }
-                .padding(.top, 24)
+                .padding(.top, 30)
 
-                // 进度
-                VStack(spacing: 5) {
-                    Slider(
-                        value: Binding(
-                            get: { Double(renderer.positionSeconds) },
-                            set: { v in Task { try? await renderer.seek(toSeconds: Int(v)) } }
-                        ), in: 0...max(Double(renderer.durationSeconds), 1))
+                // 自定义进度条
+                VStack(spacing: 6) {
+                    ModernProgress(
+                        progress: progressValue,
+                        onScrub: { v in draggingProgress = v },
+                        onCommit: { v in
+                            draggingProgress = nil
+                            Task { try? await renderer.seek(toSeconds: Int(v * Double(max(renderer.durationSeconds, 1)))) }
+                        })
                     HStack {
                         Text(timeStr(renderer.positionSeconds))
                         Spacer()
                         Text("-" + timeStr(max(renderer.durationSeconds - renderer.positionSeconds, 0)))
                     }
+                    .font(.caption.monospacedDigit())
+                    .foregroundColor(.white.opacity(0.55))
                 }
-                .font(.caption.monospacedDigit())
-                .foregroundColor(.secondary)
-                .padding(.horizontal, 26).padding(.top, 12)
+                .padding(.horizontal, 30).padding(.top, 24)
 
                 // 控制键
-                HStack(spacing: 46) {
+                HStack(spacing: 52) {
                     Button { Task { await player.previous() } } label: {
-                        Image(systemName: "backward.fill").font(.system(size: 24))
+                        Image(systemName: "backward.end.fill").font(.system(size: 26, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.9))
                     }
                     Button {
                         Task { await player.togglePlayPause() }
                     } label: {
-                        Image(systemName: renderer.transportState == "PLAYING" ? "pause.fill" : "play.fill")
-                            .font(.system(size: 30, weight: .bold))
-                            .frame(width: 68, height: 68)
-                            .background(Circle().fill(.ultraThinMaterial))
-                            .overlay(Circle().stroke(Color.primary.opacity(0.1), lineWidth: 1))
-                            .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
+                        ZStack {
+                            Circle().fill(
+                                LinearGradient(colors: [Color.accentColor.opacity(0.95), Color.accentColor.opacity(0.65)],
+                                               startPoint: .top, endPoint: .bottom))
+                            Image(systemName: renderer.transportState == "PLAYING" ? "pause.fill" : "play.fill")
+                                .font(.system(size: 30, weight: .bold))
+                                .foregroundColor(.white)
+                                .offset(x: renderer.transportState == "PLAYING" ? 0 : 2)
+                        }
+                        .frame(width: 74, height: 74)
+                        .shadow(color: Color.accentColor.opacity(0.45), radius: 18, y: 8)
                     }
                     Button { Task { await player.next() } } label: {
-                        Image(systemName: "forward.fill").font(.system(size: 24))
+                        Image(systemName: "forward.end.fill").font(.system(size: 26, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.9))
                     }
                 }
-                .padding(.top, 20)
+                .padding(.top, 26)
 
-                // 音量 / 队列
+                // 音量
                 HStack(spacing: 12) {
-                    Image(systemName: "speaker.wave.1.fill").font(.system(size: 13))
+                    Image(systemName: "speaker.fill").font(.system(size: 12)).foregroundColor(.white.opacity(0.5))
                     Slider(
                         value: Binding(
                             get: { Double(renderer.volume) },
                             set: { v in Task { try? await renderer.setVolume(Int(v)) } }
                         ), in: 0...100)
-                        .tint(.primary)
-                    Image(systemName: "speaker.wave.3.fill").font(.system(size: 13))
+                    .tint(.white)
+                    Image(systemName: "speaker.wave.3.fill").font(.system(size: 12)).foregroundColor(.white.opacity(0.5))
                 }
-                .padding(.horizontal, 30).padding(.top, 20)
+                .padding(.horizontal, 34).padding(.top, 28)
 
-                HStack(spacing: 10) {
-                    Button { } label: {
-                        Label("队列 \(player.queue.count)", systemImage: "list.bullet")
-                    }
-                    Button { player.scheduleStop(afterMinutes: 30) } label: {
-                        Label("定时 30min", systemImage: "timer")
+                // 队列 / 定时
+                HStack(spacing: 12) {
+                    controlPill(icon: "list.bullet", text: "队列 \(player.queue.count)") { }
+                    controlPill(icon: "timer", text: "30 分钟") {
+                        player.scheduleStop(afterMinutes: 30)
                     }
                 }
-                .font(.caption)
-                .padding(.horizontal, 12).padding(.vertical, 7)
-                .background(Capsule().fill(.ultraThinMaterial))
-                .padding(.top, 14)
+                .padding(.top, 18)
 
                 Spacer()
+                Capsule().fill(Color.white.opacity(0.3)).frame(width: 38, height: 5).padding(.bottom, 10)
             }
+            .foregroundStyle(.white)
         }
-        .task(id: player.currentTitle) {
-            volumeSlider = Double(renderer.volume)
+        .preferredColorScheme(.dark)
+        .task(id: player.currentArtwork) {
+            if let img = player.currentArtwork?.image(at: CGSize(width: 600, height: 600)) { art = img }
         }
         .task {
             await renderer.refreshOnce()
         }
     }
 
+    private var progressValue: Double {
+        if let d = draggingProgress { return d }
+        guard renderer.durationSeconds > 0 else { return 0 }
+        return min(1, Double(renderer.positionSeconds) / Double(renderer.durationSeconds))
+    }
+
+    private func controlPill(icon: String, text: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 11, weight: .semibold))
+                Text(text).font(.caption2.weight(.semibold))
+            }
+            .foregroundColor(.white.opacity(0.85))
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .background(Capsule().fill(.white.opacity(0.12)))
+        }
+    }
+
     private func timeStr(_ s: Int) -> String {
         String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
+
+/// 现代细进度条：拖动时圆点放大
+struct ModernProgress: View {
+    let progress: Double
+    let onScrub: (Double) -> Void
+    let onCommit: (Double) -> Void
+    @State private var isDragging = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            ZStack(alignment: .leading) {
+                // 轨道
+                Capsule().fill(Color.white.opacity(0.22)).frame(height: 5)
+                // 已播
+                Capsule().fill(Color.white)
+                    .frame(width: max(6, w * progress), height: 5)
+                // 圆点
+                Circle()
+                    .fill(Color.white)
+                    .frame(width: isDragging ? 16 : 11, height: isDragging ? 16 : 11)
+                    .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
+                    .offset(x: max(0, min(w * progress - (isDragging ? 8 : 5.5), w - (isDragging ? 16 : 11))))
+                    .animation(.spring(duration: 0.2), value: isDragging)
+            }
+            .frame(height: 18)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { g in
+                        isDragging = true
+                        onScrub(min(1, max(0, g.location.x / max(w, 1))))
+                    }
+                    .onEnded { g in
+                        isDragging = false
+                        onCommit(min(1, max(0, g.location.x / max(w, 1))))
+                    }
+            )
+        }
+        .frame(height: 18)
     }
 }
