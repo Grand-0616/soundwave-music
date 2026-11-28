@@ -7,11 +7,6 @@ struct SoundWaveApp: App {
     @StateObject private var player = PlayerController.shared
     @StateObject private var renderer = MediaRenderer.shared
 
-    init() {
-        // 启动时预热：拉音量 + 状态
-        Task { await renderer.refreshOnce() }
-    }
-
     var body: some Scene {
         WindowGroup {
             MainTabView()
@@ -21,6 +16,7 @@ struct SoundWaveApp: App {
                 .environmentObject(renderer)
                 .preferredColorScheme(theme.colorScheme)
                 .tint(theme.accentColor)
+                .task { await renderer.refreshOnce() }
         }
     }
 }
