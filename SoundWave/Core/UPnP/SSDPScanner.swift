@@ -66,7 +66,8 @@ enum SSDPScanner {
         var tv = timeval(tv_sec: 0, tv_usec: 200_000)
         setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
         var nb: Int32 = 1
-        ioctl(sock, UInt(FIONBIO), &nb)
+        let FIONBIO_DARWIN: UInt = 0x8004667e
+        ioctl(sock, FIONBIO_DARWIN, &nb)
 
         var targets: [sockaddr_in] = []
         for subnet in subnets {
