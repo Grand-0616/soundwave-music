@@ -111,7 +111,7 @@ final class DeviceStore: ObservableObject {
             self.ingest(hits: hits)
             let added = self.renderers.count + self.servers.count - before
             self.lastScanSummary = hits.isEmpty
-                ? "未发现设备。若首次使用，请到 系统设置 → 隐私 → 本地网络 允许 SoundWave。"
+                ? "未发现设备。\(SSDPScanner.lastDiagnostics)。请确认 iPhone 与 NAS 同一路由器，且已允许 SoundWave 使用本地网络；也可手动添加（飞牛 NAS 通常填 IP:8200）。"
                 : (added > 0 ? "发现 \(added) 台新设备（共 \(hits.count) 台在线）" : "扫描完成，设备已在列表中")
         }
     }

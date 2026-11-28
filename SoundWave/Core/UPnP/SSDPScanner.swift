@@ -142,7 +142,7 @@ enum SSDPScanner {
     static let commonDescPaths: [String] = ["/description.xml", "/rootDesc.xml"]
 
     /// HTTP 直连探测：不依赖 SSDP，逐 IP 试常见端口/路径抓 description.xml（端口级并发，每 IP 命中即停）
-    static func httpProbe(timeoutMs: Int = 900) async -> [DeviceHit] {
+    static func httpProbe(timeoutMs: Int = 3000) async -> [DeviceHit] {
         let ips = localIPs()
         guard !ips.isEmpty else { return [] }
         let subnets = Set(ips.map { String($0.split(separator: ".").prefix(3).joined(separator: ".")) })
@@ -191,11 +191,16 @@ enum SSDPScanner {
         return hits
     }
 
+    /// 上次扫描诊断（供 UI 显示）
+    static var lastDiagnostics: String = ""
+
     /// 全流程：SSDP 单播 + HTTP 直连探测双引擎
     static func scan(timeoutMs: Int = 3000) async -> [DeviceHit] {
         async let ssdpHits = discoverAndParse(timeoutMs: timeoutMs)
         async let httpHits = httpProbe()
         let all = await (ssdpHits, httpHits)
+        let ips = localIPs()
+        lastDiagnostics = "本机网段: \(Set(ips.map { String($0.split(separator: ".").prefix(3).joined(separator: ".")) }).joined(separator: ", ")) · 探测 \(ips.isEmpty ? 0 : 254) 个地址"
         // 去重（同 host:port）
         var seen = Set<String>()
         var merged: [DeviceHit] = []
