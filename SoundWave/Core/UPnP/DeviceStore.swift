@@ -137,12 +137,14 @@ final class DeviceStore: ObservableObject {
 
     // MARK: - 手动添加 / 删除
 
-    /// 手动添加：尝试抓 description.xml 补全名称与 controlURL，失败也允许保存（用默认路径）
+    /// 手动添加：尝试多个常见描述路径抓 description.xml，失败也允许保存（用默认路径）
     func addManual(kind: UPnPDevice.Kind, host: String, port: Int) async {
-        let location = "http://\(host):\(port)/description.xml"
-        var hit = await SSDPScanner.fetchDevice(at: location)
+        var hit: SSDPScanner.DeviceHit? = nil
+        for path in SSDPScanner.commonDescPaths {
+            hit = await SSDPScanner.fetchDevice(at: "http://\(host):\(port)\(path)")
+            if hit != nil { break }
+        }
         if hit == nil {
-            // description.xml 可能在别的路径；退而求其次直接信手填值
             hit = SSDPScanner.DeviceHit(name: host, host: host, port: port,
                                          isRenderer: kind == .renderer, isServer: kind == .server,
                                          avTransportPath: nil, renderingControlPath: nil, contentDirPath: nil)

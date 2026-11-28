@@ -136,8 +136,76 @@ enum SSDPScanner {
         return DescriptionParser.parse(data: data, baseURL: url)
     }
 
-    /// 全流程：发现 + 解析
+
+    /// 常见 DLNA 端口与描述文件路径（覆盖 MiniDLNA/gerbera/MinimServer/华为 Sound）
+    static let commonPorts: [Int] = [8200, 49494, 49152, 9790]
+    static let commonDescPaths: [String] = ["/description.xml", "/rootDesc.xml"]
+
+    /// HTTP 直连探测：不依赖 SSDP，逐 IP 试常见端口/路径抓 description.xml（分批并发）
+    static func httpProbe(timeoutMs: Int = 1200) async -> [DeviceHit] {
+        let ips = localIPs()
+        guard !ips.isEmpty else { return [] }
+        let subnets = Set(ips.map { String($0.split(separator: ".").prefix(3).joined(separator: ".")) })
+        var candidates: [String] = []
+        for sub in subnets {
+            for i in 1...254 { candidates.append("\(sub).\(i)") }
+        }
+
+        // 逐 IP 批并发：每 IP 同时试全部端口×路径，IP 间按批推进（批内 32 IP）
+        var foundURLs: [String] = []
+        let batch = 32
+        var idx = 0
+        while idx < candidates.count {
+            let slice = candidates[idx..<min(idx + batch, candidates.count)]
+            await withTaskGroup(of: [String].self) { group in
+                for ip in slice {
+                    group.addTask {
+                        var hits: [String] = []
+                        for port in Self.commonPorts {
+                            for path in Self.commonDescPaths {
+                                let u = "http://\(ip):\(port)\(path)"
+                                var req = URLRequest(url: URL(string: u)!)
+                                req.timeoutInterval = Double(timeoutMs) / 1000.0
+                                if let (data, resp) = try? await URLSession.shared.data(for: req),
+                                   (resp as? HTTPURLResponse)?.statusCode == 200,
+                                   let body = String(data: data, encoding: .utf8),
+                                   body.contains("<deviceType>") || body.contains("friendlyName") {
+                                    hits.append(u)
+                                    return hits // 这个 IP 已命中，不用再试
+                                }
+                            }
+                        }
+                        return hits
+                    }
+                }
+                for await r in group { foundURLs.append(contentsOf: r) }
+            }
+            idx += batch
+        }
+
+        var hits: [DeviceHit] = []
+        await withTaskGroup(of: DeviceHit?.self) { group in
+            for u in foundURLs { group.addTask { await fetchDevice(at: u) } }
+            for await h in group { if let h = h { hits.append(h) } }
+        }
+        return hits
+    }
+
+    /// 全流程：SSDP 单播 + HTTP 直连探测双引擎
     static func scan(timeoutMs: Int = 3000) async -> [DeviceHit] {
+        async let ssdpHits = discoverAndParse(timeoutMs: timeoutMs)
+        async let httpHits = httpProbe()
+        let all = await (ssdpHits, httpHits)
+        // 去重（同 host:port）
+        var seen = Set<String>()
+        var merged: [DeviceHit] = []
+        for h in all.0 + all.1 {
+            let key = "\(h.host):\(h.port)"
+            if !seen.contains(key) { seen.insert(key); merged.append(h) }
+        }
+        return merged
+
+    private static func discoverAndParse(timeoutMs: Int) async -> [DeviceHit] {
         let locations = await discoverLocations(timeoutMs: timeoutMs)
         var hits: [DeviceHit] = []
         await withTaskGroup(of: DeviceHit?.self) { group in
