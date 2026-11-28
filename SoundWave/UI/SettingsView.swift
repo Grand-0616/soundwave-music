@@ -1,0 +1,67 @@
+import SwiftUI
+
+/// 设置页：外观 / 强调色 / 亮度 / 设备连接
+struct SettingsView: View {
+    @EnvironmentObject var theme: ThemeManager
+    @State private var rendererHost = AppConfig.rendererHost
+    @State private var rendererPort = String(AppConfig.rendererPort)
+    @State private var nasBase = AppConfig.mediaServerBase
+    @State private var nasPath = AppConfig.contentDirControlPath
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("外观") {
+                    Picker("外观模式", selection: $theme.appearance) {
+                        ForEach(ThemeManager.Appearance.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    Picker("强调色", selection: $theme.accent) {
+                        ForEach(ThemeManager.AccentChoice.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    Picker("背景取封面色", selection: $theme.tintLevel) {
+                        ForEach(ThemeManager.TintLevel.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    HStack {
+                        Text("背景亮度")
+                        Spacer()
+                        Text(String(format: "%.1f×", theme.brightnessBoost)).foregroundColor(.secondary).font(.caption)
+                    }
+                    Slider(value: $theme.brightnessBoost, in: 0.8...1.4, step: 0.1)
+                }
+
+                Section("音箱 (DLNA 渲染器)") {
+                    LabeledContent("名称", value: "立体声组合")
+                    TextField("IP 或主机名", text: $rendererHost)
+                        .autocorrectionDisabled()
+                    TextField("端口", text: $rendererPort)
+                        .keyboardType(.numberPad)
+                    Button("测试连接") {
+                        Task { await MediaRenderer.shared.refreshOnce() }
+                    }
+                    Text("提示：DLNA（音频投放）需在华为智慧生活 App 中开启；DLNA 与蓝牙互斥。")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+
+                Section("NAS 曲库 (DLNA 服务器)") {
+                    TextField("http://192.168.50.20:8200", text: $nasBase)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                    TextField("ContentDirectory 路径", text: $nasPath)
+                    Button("保存并刷新曲库") {
+                        AppConfig.rendererHost = rendererHost
+                        AppConfig.rendererPort = Int(rendererPort) ?? 49494
+                        AppConfig.mediaServerBase = nasBase
+                        AppConfig.contentDirControlPath = nasPath
+                        Task { await LibraryStore.shared.loadLibrary() }
+                    }
+                }
+
+                Section("关于") {
+                    LabeledContent("版本", value: "0.1.0 (1)")
+                    LabeledContent("协议", value: "UPnP AVTransport / RenderingControl")
+                }
+            }
+            .navigationTitle("设置")
+        }
+    }
+}

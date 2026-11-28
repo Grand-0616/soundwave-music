@@ -1,0 +1,62 @@
+name: build-ipa
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install xcodegen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build archive (unsigned)
+        run: |
+          xcodebuild -project SoundWave.xcodeproj \
+            -scheme SoundWave \
+            -configuration Release \
+            -destination 'generic/platform=iOS Simulator' \
+            -archivePath build/SoundWave.xcarchive \
+            archive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO
+
+      - name: Export unsigned ipa via xcodebuild -exportArchive
+        run: |
+          mkdir -p build/export
+          cat > build/ExportOptions.plist <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>development</string>
+            <key>signingStyle</key>
+            <string>manual</string>
+            <key>teamID</key>
+            <string></string>
+            <key>signingCertificate</key>
+            <string></string>
+          </dict>
+          </plist>
+          EOF
+
+      - name: Package unsigned ipa
+        run: |
+          cd build
+          mkdir -p Payload
+          cp -r SoundWave.xcarchive/Products/Applications/SoundWave.app Payload/
+          zip -qry SoundWave-unsigned.ipa Payload
+          ls -la SoundWave-unsigned.ipa
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SoundWave-unsigned-ipa
+          path: build/SoundWave-unsigned.ipa

@@ -1,0 +1,27 @@
+name: SoundWave
+options:
+  bundleIdPrefix: com.xhw
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+targets:
+  SoundWave:
+    type: application
+    platform: iOS
+    sources:
+      - path: SoundWave
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.xhw.soundwave
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGN_IDENTITY: ""
+        ENABLE_PREVIEWS: "YES"
+        INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait"
+        INFOPLIST_KEY_UIBackgroundModes: "audio"
+        GENERATE_INFOPLIST_FILE: "YES"
