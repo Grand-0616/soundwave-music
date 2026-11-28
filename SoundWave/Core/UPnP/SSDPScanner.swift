@@ -204,6 +204,7 @@ enum SSDPScanner {
             if !seen.contains(key) { seen.insert(key); merged.append(h) }
         }
         return merged
+    }
 
     private static func discoverAndParse(timeoutMs: Int) async -> [DeviceHit] {
         let locations = await discoverLocations(timeoutMs: timeoutMs)
