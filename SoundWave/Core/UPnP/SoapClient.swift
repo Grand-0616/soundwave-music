@@ -30,6 +30,7 @@ final class SoapClient {
         req.setValue("\(serviceType)#\(action)", forHTTPHeaderField: "SOAPAction")
         req.setValue("keep-alive", forHTTPHeaderField: "Connection")
         req.httpBody = soap.data(using: .utf8)
+        req.timeoutInterval = 15
         let (data, resp) = try await session.data(for: req)
         guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw UPnPError.soapFault(String(data: data, encoding: .utf8) ?? "HTTP error")

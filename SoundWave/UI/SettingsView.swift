@@ -74,6 +74,14 @@ struct SettingsView: View {
                 }
 
                 Section("诊断") {
+                    DisclosureGroup("最近日志（截图即可）") {
+                        ScrollView {
+                            Text(AppLog.shared.tail(40))
+                                .font(.system(size: 10, design: .monospaced))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(maxHeight: 320)
+                    }
                     ShareLink(item: AppLog.shared.export()) {
                         Label("导出日志", systemImage: "doc.text")
                     }

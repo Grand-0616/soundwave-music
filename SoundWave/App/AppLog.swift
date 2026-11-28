@@ -32,6 +32,11 @@ final class AppLog: @unchecked Sendable {
         """
     }
 
+    func tail(_ n: Int) -> String {
+        lock.lock(); defer { lock.unlock() }
+        return lines.suffix(n).joined(separator: "\n")
+    }
+
     func clear() {
         lock.lock(); lines.removeAll(); lock.unlock()
     }
