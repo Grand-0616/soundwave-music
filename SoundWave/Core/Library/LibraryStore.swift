@@ -2,7 +2,6 @@ import Foundation
 
 /// 曲库：Browse fnos 的 ContentDirectory
 /// MiniDLNA 结构：根 → Music → Album/Artist/All Music 分类 → 内容。
-/// 策略：先找"音乐"容器，再取其下的 Album/Artist/All Music 分类，各一次 Browse 搞定。
 @MainActor
 final class LibraryStore: ObservableObject {
     static let shared = LibraryStore()
@@ -49,8 +48,10 @@ final class LibraryStore: ObservableObject {
         return out
     }
 
-    private func browsePage(objectID: String, filter: String, startIndex: Int, count: Int) async -> [MediaItem] {
+    @discardableResult
+    private func browsePage(objectID: String, filter: String, startIndex: Int, count: Int, silent: Bool = false) async -> [MediaItem] {
         do {
+            logd("Browse", "id=\(objectID) index=\(startIndex) → \(AppConfig.mediaServerBase)\(AppConfig.contentDirControlPath)")
             let xml = try await soap.call(
                 serviceType: "urn:schemas-upnp-org:service:ContentDirectory:1",
                 controlPath: AppConfig.contentDirControlPath,
@@ -64,9 +65,19 @@ final class LibraryStore: ObservableObject {
                     ("SortCriteria", "")
                 ])
             let inner = XMLValue.first("Result", in: xml) ?? ""
-            return DIDLParser.items(fromDIDL: XMLValue.unescape(inner))
+            let items = DIDLParser.items(fromDIDL: XMLValue.unescape(inner))
+            if !silent {
+                let names = items.prefix(6).map { ($0.isContainer ? "📁" : "🎵") + $0.title }
+                logd("Browse", "id=\(objectID) OK: \(items.count) 项 (containers=\(items.filter(\.isContainer).count)) 前6: \(names.joined(separator: " | "))")
+                if items.isEmpty {
+                    let head = String(XMLValue.unescape(inner).prefix(300))
+                    logd("Browse", "id=\(objectID) 结果为空，原始 XML 头 300 字: \(head)")
+                }
+            }
+            return items
         } catch {
-            lastError = error.localizedDescription
+            logd("Browse", "id=\(objectID) ❌ \(error)")
+            if !silent { lastError = "Browse \(objectID) 失败: \(error.localizedDescription)" }
             return []
         }
     }
@@ -78,7 +89,6 @@ final class LibraryStore: ObservableObject {
         return t == "music" || t.contains("audio") || c.title.contains("音乐")
     }
 
-    /// 命名分类匹配
     private static func match(_ c: MediaItem, keys: [String]) -> Bool {
         let t = c.title.lowercased()
         return keys.contains { t.contains($0) || c.title.contains($0) }
@@ -88,26 +98,34 @@ final class LibraryStore: ObservableObject {
 
     func loadLibrary() async {
         loading = true
+        lastError = nil
         defer { loading = false }
+        logd("Library", "开始加载。server=\(AppConfig.mediaServerBase) contentDir=\(AppConfig.contentDirControlPath)")
 
-        let root = await browsePage(objectID: "0", filter: "*", startIndex: 0, count: 500)
+        let root = await browsePage(objectID: "0", filter: "*", startIndex: 0, count: 500, silent: true)
         let rootContainers = root.filter(\.isContainer)
+        logd("Library", "根: \(root.count) 项, 容器=\(rootContainers.map(\.title))")
 
-        // 1) 找音乐根（MiniDLNA: "Music"；也有服务器直接在根放 Album/Artist）
+        // 1) 找音乐根
         var scope: [MediaItem]
         if let music = rootContainers.first(where: Self.isMusicRoot) {
-            scope = await browsePage(objectID: music.id, filter: "*", startIndex: 0, count: 500).filter(\.isContainer)
+            logd("Library", "找到音乐根: \(music.title) id=\(music.id)")
+            scope = await browsePage(objectID: music.id, filter: "*", startIndex: 0, count: 500, silent: true).filter(\.isContainer)
+            logd("Library", "音乐根下容器: \(scope.map(\.title))")
         } else {
+            logd("Library", "⚠️ 根下无音乐容器，直接用根容器")
             scope = rootContainers
         }
 
         // 2) 取分类容器
-        var albumDir = scope.first(where: { Self.match($0, keys: ["album", "专辑"]) && !Self.match($0, keys: ["all"]) })
-        var artistDir = scope.first(where: { Self.match($0, keys: ["artist", "艺术家", "歌手"]) && !Self.match($0, keys: ["all"]) })
+        let albumDir = scope.first(where: { Self.match($0, keys: ["album", "专辑"]) && !Self.match($0, keys: ["all"]) })
+        let artistDir = scope.first(where: { Self.match($0, keys: ["artist", "艺术家", "歌手"]) && !Self.match($0, keys: ["all"]) })
         let allMusicDir = scope.first(where: { Self.match($0, keys: ["all music", "all songs", "所有歌曲", "全部歌曲", "所有音乐", "all audio"]) })
+        logd("Library", "分类: album=\(albumDir?.title ?? "nil") artist=\(artistDir?.title ?? "nil") allMusic=\(allMusicDir?.title ?? "nil")")
 
-        // 3) 分类都没有 → 兜底：把 scope 容器本身当专辑（老行为）
+        // 3) 分类都没有 → 兜底
         if albumDir == nil && artistDir == nil {
+            logd("Library", "⚠️ 未找到分类容器，兜底用当前层容器当专辑")
             albums = scope
             allSongs = root.filter { !$0.isContainer && $0.resURL != nil }
             return
@@ -116,8 +134,8 @@ final class LibraryStore: ObservableObject {
         // 4) 专辑墙
         if let ad = albumDir {
             let list = await browse(objectID: ad.id)
-            // 列表项应是容器（专辑）；若服务器平铺歌曲则按 album 元数据归组
             let containers = list.filter(\.isContainer)
+            logd("Library", "专辑容器: \(containers.count) 张 (总 \(list.count) 项)")
             if containers.isEmpty {
                 let grouped = Dictionary(grouping: list.filter { $0.resURL != nil }) { $0.album ?? "未知专辑" }
                 albums = grouped
@@ -132,7 +150,6 @@ final class LibraryStore: ObservableObject {
                 allSongs = list.filter { $0.resURL != nil }
             } else {
                 albums = containers
-                allSongs = []
             }
         }
 
@@ -140,21 +157,18 @@ final class LibraryStore: ObservableObject {
         if let ar = artistDir {
             let list = await browse(objectID: ar.id)
             let containers = list.filter(\.isContainer)
+            logd("Library", "艺术家容器: \(containers.count) 位")
             if !containers.isEmpty {
                 artists = containers
-            } else if allSongs.isEmpty == false {
-                var order: [String] = []
-                var seen = Set<String>()
-                for s in allSongs {
-                    guard let a = s.artist, !a.isEmpty, seen.insert(a).inserted else { continue }
-                    order.append(a)
-                }
-                artists = order.map { name in
-                    MediaItem(id: "artist:\(name)", title: name, isContainer: true, resURL: nil,
-                              albumArtURI: nil, artist: name, album: nil, duration: nil)
-                }
             }
-        } else if allSongs.isEmpty == false {
+        }
+
+        // 6) 全部歌曲
+        if let am = allMusicDir, allSongs.isEmpty {
+            allSongs = await browse(objectID: am.id)
+        }
+        // 艺术家列表兜底（从歌曲元数据聚合）
+        if artists.isEmpty && !allSongs.isEmpty {
             var order: [String] = []
             var seen = Set<String>()
             for s in allSongs {
@@ -167,10 +181,7 @@ final class LibraryStore: ObservableObject {
             }
         }
 
-        // 6) 全部歌曲（分页拉全，供歌曲页/搜索用）
-        if let am = allMusicDir, allSongs.isEmpty {
-            allSongs = await browse(objectID: am.id)
-        }
+        logd("Library", "完成: \(albums.count) 专辑, \(allSongs.count) 歌曲, \(artists.count) 艺术家")
     }
 
     /// 专辑/艺术家 详情曲目

@@ -26,6 +26,8 @@ jobs:
             -destination 'generic/platform=iOS' \
             -archivePath build/SoundWave.xcarchive \
             archive \
+            MARKETING_VERSION=1.0.$GITHUB_RUN_NUMBER \
+            CURRENT_PROJECT_VERSION=$GITHUB_RUN_NUMBER \
             CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO
 
       - name: Export unsigned ipa via xcodebuild -exportArchive

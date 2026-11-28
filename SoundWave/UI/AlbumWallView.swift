@@ -15,6 +15,12 @@ struct AlbumWallView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     header
+                    if let err = library.lastError {
+                        Label(err, systemImage: "exclamationmark.triangle")
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                     if library.loading {
                         ProgressView().frame(maxWidth: .infinity).padding(.top, 80)
                     } else if library.albums.isEmpty && library.lastError == nil {

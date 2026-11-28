@@ -69,8 +69,19 @@ struct SettingsView: View {
                 }
 
                 Section("关于") {
-                    LabeledContent("版本", value: "0.1.0 (1)")
+                    LabeledContent("版本", value: "\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"))")
                     LabeledContent("协议", value: "UPnP AVTransport / RenderingControl")
+                }
+
+                Section("诊断") {
+                    ShareLink(item: AppLog.shared.export()) {
+                        Label("导出日志", systemImage: "doc.text")
+                    }
+                    Button(role: .destructive) {
+                        AppLog.shared.clear()
+                    } label: {
+                        Label("清空日志", systemImage: "trash")
+                    }
                 }
             }
             .navigationTitle("设置")
