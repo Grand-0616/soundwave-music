@@ -157,4 +157,28 @@ final class PlayerController: ObservableObject {
             position: local.positionSeconds, duration: local.durationSeconds,
             playing: local.isPlaying)
     }
+
+    // MARK: - 睡眠定时
+
+    @Published var sleepTimerEnd: Date?
+    private var sleepTask: Task<Void, Never>?
+
+    /// n 分钟后停止播放
+    func scheduleStop(afterMinutes: Int) {
+        cancelSleepTimer()
+        sleepTimerEnd = Date().addingTimeInterval(TimeInterval(afterMinutes) * 60)
+        logd("Sleep", "定时停止：\(afterMinutes) 分钟后")
+        sleepTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(afterMinutes) * 60_000_000_000)
+            guard !Task.isCancelled else { return }
+            await self?.stopAll()
+            await MainActor.run { self?.sleepTimerEnd = nil }
+        }
+    }
+
+    func cancelSleepTimer() {
+        sleepTask?.cancel(); sleepTask = nil
+        if sleepTimerEnd != nil { logd("Sleep", "定时停止已取消") }
+        sleepTimerEnd = nil
+    }
 }

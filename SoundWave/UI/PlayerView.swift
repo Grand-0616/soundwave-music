@@ -162,8 +162,16 @@ struct PlayerView: View {
                 // 队列 / 定时
                 HStack(spacing: 12) {
                     controlPill(icon: "list.bullet", text: "队列 \(player.queue.count)") { }
-                    controlPill(icon: "timer", text: "30 分钟") {
-                        player.scheduleStop(afterMinutes: 30)
+                    Menu {
+                        ForEach([15, 30, 60], id: \.self) { m in
+                            Button("\(m) 分钟后停止") { player.scheduleStop(afterMinutes: m) }
+                        }
+                        if player.sleepTimerEnd != nil {
+                            Button(role: .destructive) { player.cancelSleepTimer() } label: { Label("取消定时", systemImage: "xmark") }
+                        }
+                    } label: {
+                        controlPillLabel(icon: "timer",
+                                          text: player.sleepTimerEnd.map { "剩余 \($0.timeIntervalSinceNow / 60, specifier: "%.0f") 分" } ?? "定时")
                     }
                 }
                 .padding(.top, 18)
@@ -186,6 +194,15 @@ struct PlayerView: View {
         if let d = draggingProgress { return d }
         guard durSec > 0 else { return 0 }
         return min(1, Double(posSec) / Double(durSec))
+    }
+
+    private func controlPillLabel(icon: String, text: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon).font(.system(size: 13))
+            Text(text).font(.footnote.weight(.medium))
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .background(Capsule().fill(.white.opacity(0.1)))
     }
 
     private func controlPill(icon: String, text: String, action: @escaping () -> Void) -> some View {
