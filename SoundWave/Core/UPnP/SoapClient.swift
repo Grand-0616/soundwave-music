@@ -33,9 +33,10 @@ final class SoapClient {
         req.timeoutInterval = 15
         let (data, resp) = try await session.data(for: req)
         guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw UPnPError.soapFault(String(data: data, encoding: .utf8) ?? "HTTP error")
+            throw UPnPError.soapFault(String(decoding: data, as: UTF8.self))
         }
-        return String(data: data, encoding: .utf8) ?? ""
+        // 容错解码：GBK 脏标签会产生非法 UTF-8 字节，String(data:.utf8) 会整体失败
+        return String(decoding: data, as: UTF8.self)
     }
 
     /// GET 一个 URL（拉 description.xml 等）
@@ -46,7 +47,7 @@ final class SoapClient {
         guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
             throw UPnPError.httpError
         }
-        return String(data: data, encoding: .utf8) ?? ""
+        return String(decoding: data, as: UTF8.self)
     }
 
     private func escape(_ s: String) -> String {
