@@ -55,7 +55,7 @@ final class LocalPlayer: ObservableObject {
     func resume() {
         guard let p = player else { return }
         // 已播完的 item 再 play() 无效，回到开头
-        if let item = p.currentItem, item.duration.isFinite,
+        if let item = p.currentItem, CMTIME_IS_NUMERIC(item.duration) && item.duration.value > 0,
            item.currentTime() >= item.duration {
             p.seek(to: .zero)
         }
