@@ -175,9 +175,9 @@ enum SSDPScanner {
                                 return true
                             }
                         }
-                        for (i, ok) in await sub.allResults().enumerated() where ok {
-                            if hit == nil { hit = urls[i] }
-                        }
+                        var any = false
+                        for await ok in sub where ok { any = true }
+                        if any { hit = "http://\(ip)" }
                     }
                     return hit
                 }
