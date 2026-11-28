@@ -162,22 +162,20 @@ enum SSDPScanner {
                         return u
                     }()
                     var hit: String? = nil
-                    await withTaskGroup(of: Bool.self) { sub in
-                        for (i, u) in urls.enumerated() {
+                    await withTaskGroup(of: String?.self) { sub in
+                        for u in urls {
                             sub.addTask {
-                                guard hit == nil else { return false }
+                                guard hit == nil else { return nil }
                                 var req = URLRequest(url: URL(string: u)!)
                                 req.timeoutInterval = Double(timeoutMs) / 1000.0
                                 guard let (data, resp) = try? await URLSession.shared.data(for: req),
                                       (resp as? HTTPURLResponse)?.statusCode == 200,
                                       let body = String(data: data, encoding: .utf8),
-                                      body.contains("<deviceType>") || body.contains("friendlyName") else { return false }
-                                return true
+                                      body.contains("<deviceType>") || body.contains("friendlyName") else { return nil }
+                                return u
                             }
                         }
-                        var any = false
-                        for await ok in sub where ok { any = true }
-                        if any { hit = "http://\(ip)" }
+                        for await r in sub { if r != nil && hit == nil { hit = r } }
                     }
                     return hit
                 }
