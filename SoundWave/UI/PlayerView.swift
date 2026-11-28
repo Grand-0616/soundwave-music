@@ -10,6 +10,12 @@ struct PlayerView: View {
     @State private var draggingProgress: Double?
     @ObservedObject private var local = LocalPlayer.shared
 
+    // 音量节流：拖动时 150ms 合并一次 SOAP
+    @State private var pendingVolume: Int? = nil
+    private func scheduleVolume(_ v: Int) {
+        pendingVolume = v
+    }
+
     // 统一进度源：手机模式取 LocalPlayer，音箱模式取 renderer
     private var posSec: Int { player.output == .phone ? Int(local.positionSeconds) : renderer.positionSeconds }
     private var durSec: Int { player.output == .phone ? Int(local.durationSeconds) : renderer.durationSeconds }
@@ -105,8 +111,11 @@ struct PlayerView: View {
                         progress: progressValue,
                         onScrub: { v in draggingProgress = v },
                         onCommit: { v in
-                            draggingProgress = nil
-                            Task { await player.seek(toSeconds: v * Double(max(durSec, 1))) }
+                            let target = v
+                            Task {
+                                await player.seek(toSeconds: target * Double(max(durSec, 1)))
+                                draggingProgress = nil   // seek 完成后再释放，避免进度回跳
+                            }
                         })
                     HStack {
                         Text(timeStr(posSec))
@@ -146,18 +155,20 @@ struct PlayerView: View {
                 }
                 .padding(.top, 26)
 
-                // 音量
-                HStack(spacing: 12) {
-                    Image(systemName: "speaker.fill").font(.system(size: 12)).foregroundColor(.white.opacity(0.5))
-                    Slider(
-                        value: Binding(
-                            get: { Double(renderer.volume) },
-                            set: { v in Task { try? await renderer.setVolume(Int(v)) } }
-                        ), in: 0...100)
-                    .tint(.white)
-                    Image(systemName: "speaker.wave.3.fill").font(.system(size: 12)).foregroundColor(.white.opacity(0.5))
+                // 音量（仅音箱模式；本机音量用侧边物理键）
+                if player.output == .speaker {
+                    HStack(spacing: 12) {
+                        Image(systemName: "speaker.fill").font(.system(size: 12)).foregroundColor(.white.opacity(0.5))
+                        Slider(
+                            value: Binding(
+                                get: { Double(renderer.volume) },
+                                set: { v in scheduleVolume(Int(v)) }
+                            ), in: 0...100)
+                        .tint(.white)
+                        Image(systemName: "speaker.wave.3.fill").font(.system(size: 12)).foregroundColor(.white.opacity(0.5))
+                    }
+                    .padding(.horizontal, 34).padding(.top, 28)
                 }
-                .padding(.horizontal, 34).padding(.top, 28)
 
                 // 队列 / 定时
                 HStack(spacing: 12) {
@@ -187,6 +198,16 @@ struct PlayerView: View {
         }
         .task {
             await renderer.refreshOnce()
+        }
+        // 音量节流：pendingVolume 变化后 150ms 内合并发送
+        .onChange(of: pendingVolume) { _, v in
+            guard let v else { return }
+            Task {
+                try? await Task.sleep(nanoseconds: 150_000_000)
+                guard pendingVolume == v else { return }   // 又有更新，等下一轮
+                pendingVolume = nil
+                try? await renderer.setVolume(v)
+            }
         }
     }
 

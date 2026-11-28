@@ -136,7 +136,7 @@ struct AlbumWallView: View {
     }
 
     private var artistList: some View {
-        VStack(spacing: 2) {
+        LazyVStack(alignment: .leading, spacing: 2, pinnedViews: []) {
             ForEach(library.artists) { a in
                 NavigationLink(value: a) {
                     HStack(spacing: 13) {
@@ -160,7 +160,7 @@ struct AlbumWallView: View {
     }
 
     private var songList: some View {
-        VStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(Array(library.allSongs.enumerated()), id: \.element.id) { idx, song in
                 SongRow(item: song, index: idx, playlist: library.allSongs, showIndex: true)
             }
@@ -305,7 +305,7 @@ struct SongRow: View {
                 Button { Task { await player.play(playlist, startIndex: index) } } label: {
                     Label("播放", systemImage: "play")
                 }
-                Button { Task { await player.next() } } label: {
+                Button { Task { await player.insertNext(item) } } label: {
                     Label("下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward")
                 }
             } label: {

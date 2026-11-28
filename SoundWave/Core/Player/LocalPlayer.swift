@@ -30,10 +30,13 @@ final class LocalPlayer: ObservableObject {
         isPlaying = true
 
         timeObserver = p.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] t in
-            guard let self else { return }
-            self.positionSeconds = t.seconds
-            if let d = p.currentItem?.duration.seconds, d.isFinite {
-                self.durationSeconds = d
+            // 主队列回调不等于 MainActor，显式跳回主 actor
+            Task { @MainActor in
+                guard let self else { return }
+                self.positionSeconds = t.seconds
+                if let d = p.currentItem?.duration.seconds, d.isFinite {
+                    self.durationSeconds = d
+                }
             }
         }
         endObserver = NotificationCenter.default.addObserver(
@@ -50,7 +53,13 @@ final class LocalPlayer: ObservableObject {
     }
 
     func resume() {
-        player?.play()
+        guard let p = player else { return }
+        // 已播完的 item 再 play() 无效，回到开头
+        if let item = p.currentItem, item.duration.isFinite,
+           item.currentTime() >= item.duration {
+            p.seek(to: .zero)
+        }
+        p.play()
         isPlaying = true
     }
 

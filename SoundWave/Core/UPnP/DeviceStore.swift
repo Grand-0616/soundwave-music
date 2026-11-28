@@ -18,6 +18,7 @@ struct UPnPDevice: Codable, Identifiable, Equatable {
 }
 
 /// 设备仓库：自动发现 + 手动添加 + 选中设备持久化（写回 AppConfig）
+@MainActor
 final class DeviceStore: ObservableObject {
     static let shared = DeviceStore()
 
@@ -103,17 +104,15 @@ final class DeviceStore: ObservableObject {
     // MARK: - 扫描
 
     func scan(timeoutMs: Int = 3000) async {
-        await MainActor.run { self.scanning = true }
-        defer { Task { @MainActor in self.scanning = false } }
+        scanning = true
+        defer { scanning = false }
         let hits = await SSDPScanner.scan(timeoutMs: timeoutMs)
-        await MainActor.run {
-            let before = self.renderers.count + self.servers.count
-            self.ingest(hits: hits)
-            let added = self.renderers.count + self.servers.count - before
-            self.lastScanSummary = hits.isEmpty
-                ? "未发现设备。\(SSDPScanner.lastDiagnostics)。请确认 iPhone 与 NAS 同一路由器，且已允许 SoundWave 使用本地网络；也可手动添加（飞牛 NAS 通常填 IP:8200）。"
-                : (added > 0 ? "发现 \(added) 台新设备（共 \(hits.count) 台在线）" : "扫描完成，设备已在列表中")
-        }
+        let before = renderers.count + servers.count
+        ingest(hits: hits)
+        let added = renderers.count + servers.count - before
+        lastScanSummary = hits.isEmpty
+            ? "未发现设备。\(SSDPScanner.lastDiagnostics)。请确认 iPhone 与 NAS 同一路由器，且已允许 SoundWave 使用本地网络；也可手动添加（飞牛 NAS 通常填 IP:8200）。"
+            : (added > 0 ? "发现 \(added) 台新设备（共 \(hits.count) 台在线）" : "扫描完成，设备已在列表中")
     }
 
     @discardableResult
@@ -161,11 +160,9 @@ final class DeviceStore: ObservableObject {
                                           avTransportPath: nil, renderingControlPath: nil,
                                           contentDirPath: found.contentDirPath)
         }
-        await MainActor.run {
-            self.ingest(hits: [found])
-            let id = "\(kind.rawValue):\(host):\(port)"
-            if kind == .renderer { self.selectedRendererID = id } else { self.selectedServerID = id }
-        }
+        ingest(hits: [found])
+        let id = "\(kind.rawValue):\(host):\(port)"
+        if kind == .renderer { selectedRendererID = id } else { selectedServerID = id }
         return true
     }
 

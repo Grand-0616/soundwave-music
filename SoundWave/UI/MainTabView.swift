@@ -33,6 +33,7 @@ struct MainTabView: View {
             }
         }
         .animation(.spring(duration: 0.35), value: player.currentTitle)
+        .animation(.easeInOut(duration: 0.2), value: player.effectiveIsPlaying)
         .task {
             await library.loadLibrary()
         }
@@ -46,13 +47,11 @@ struct MainTabView: View {
 /// 迷你播放条：悬浮玻璃卡片 + 顶部进度线
 struct MiniPlayerBar: View {
     @EnvironmentObject var player: PlayerController
-    @EnvironmentObject var renderer: MediaRenderer
     @Binding var showPlayer: Bool
     @State private var art: UIImage?
 
     private var progress: Double {
-        guard renderer.durationSeconds > 0 else { return 0 }
-        return min(1, Double(renderer.positionSeconds) / Double(renderer.durationSeconds))
+        min(1, player.effectiveProgress)
     }
 
     var body: some View {
@@ -97,7 +96,7 @@ struct MiniPlayerBar: View {
                 Button {
                     Task { await player.togglePlayPause() }
                 } label: {
-                    Image(systemName: renderer.transportState == "PLAYING" ? "pause.fill" : "play.fill")
+                    Image(systemName: player.effectiveIsPlaying ? "pause.fill" : "play.fill")
                         .font(.system(size: 16, weight: .bold))
                         .frame(width: 34, height: 34)
                         .background(Circle().fill(Color.accentColor.opacity(0.18)))

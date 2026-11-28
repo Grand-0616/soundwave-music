@@ -4,9 +4,13 @@ import SwiftUI
 struct SearchView: View {
     @EnvironmentObject var library: LibraryStore
     @State private var text = ""
+    @State private var results: (songs: [MediaItem], albums: [MediaItem], artists: [MediaItem]) = ([], [], [])
 
-    private var results: (songs: [MediaItem], albums: [MediaItem], artists: [MediaItem]) {
-        library.search(text)
+    private func runSearch() {
+        let q = text
+        Task { @MainActor in
+            results = library.search(q)
+        }
     }
 
     var body: some View {
@@ -66,7 +70,7 @@ struct SearchView: View {
                         }
                         if !results.songs.isEmpty {
                             sectionTitle("歌曲")
-                            VStack(spacing: 0) {
+                            LazyVStack(spacing: 0) {
                                 ForEach(Array(results.songs.enumerated()), id: \.element.id) { idx, s in
                                     SongRow(item: s, index: idx, playlist: results.songs)
                                 }
@@ -78,6 +82,8 @@ struct SearchView: View {
             }
             .background(Color(.systemBackground).ignoresSafeArea())
             .searchable(text: $text, prompt: "歌曲 / 专辑 / 艺术家")
+            .onChange(of: text) { _, _ in runSearch() }
+            .onAppear { runSearch() }
             .navigationTitle("搜索")
             .navigationDestination(for: MediaItem.self) { album in
                 AlbumDetailView(album: album)

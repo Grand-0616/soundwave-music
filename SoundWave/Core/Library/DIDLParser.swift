@@ -13,7 +13,6 @@ struct MediaItem: Identifiable, Hashable {
 }
 
 final class DIDLParser {
-    private static let parserQueue = DispatchQueue(label: "didl-parser")
 
     /// 解析 Browse 返回的 Result XML 片段（健壮：先清洗非法字符；XMLParser 失败则正则兜底）
     static func items(fromDIDL xml: String) -> [MediaItem] {
@@ -41,10 +40,10 @@ final class DIDLParser {
         return out
     }
 
-    /// 正则兜底：逐块提取 container/item
+    /// 正则兜底：逐块提取 container/item（id 允许出现在任意属性位置）
     private static func regexParse(_ xml: String) -> [MediaItem] {
         var result: [MediaItem] = []
-        let pattern = #"<(container|item)\s+id="([^"]+)"[^>]*>(.*?)</\1>"#
+        let pattern = #"<(container|item)\b[^>]*\bid="([^"]+)"[^>]*>(.*?)</\1>"#
         guard let re = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators]) else { return [] }
         let ns = xml as NSString
         re.enumerateMatches(in: xml, range: NSRange(location: 0, length: ns.length)) { m, _, _ in
@@ -55,7 +54,7 @@ final class DIDLParser {
 
             let title = tagValue("dc:title", in: body) ?? id
             let res = tagValue("res", in: body)
-            let art = tagValue("upnp:albumArtURI", in: body) ?? tagAttrValue("albumArtURI", in: body)
+            let art = tagValue("upnp:albumArtURI", in: body)
             let artist = tagValue("upnp:artist", in: body)
             let album = tagValue("upnp:album", in: body)
             let duration = attrValue("duration", tag: "res", in: body)
@@ -68,24 +67,21 @@ final class DIDLParser {
     }
 
     private static func tagValue(_ tag: String, in body: String) -> String? {
-        guard let r = body.range(of: "<\(tag)[^>]*>(.*?)</\(tag)>", options: .regularExpression) else { return nil }
-        return String(body[r].replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression))
+        guard let re = try? NSRegularExpression(pattern: #"<\#(tag)\b[^>]*>(.*?)</\#(tag)>"#,
+                                                options: [.dotMatchesLineSeparators]) else { return nil }
+        let ns = body as NSString
+        guard let m = re.firstMatch(in: body, range: NSRange(location: 0, length: ns.length)),
+              m.numberOfRanges >= 2, m.range(at: 1).location != NSNotFound else { return nil }
+        return ns.substring(with: m.range(at: 1))
     }
 
-    private static func tagAttrValue(_ attr: String, in body: String) -> String? {
-        guard let r = body.range(of: "<res[^>]*\(attr)=\"([^\"]*)\"", options: .regularExpression) else { return nil }
-        let full = String(body[r])
-        guard let q1 = full.lastIndex(of: "\"") else { return nil }
-        return String(full[full.index(after: full.firstIndex(of: "\"")!)..<q1])
-    }
-
+    /// 取元素属性值（如 <res ... duration="0:03:41">），用正则捕获组精确命中
     private static func attrValue(_ attr: String, tag: String, in body: String) -> String? {
-        guard let r = body.range(of: "<\(tag)[^>]*\(attr)=\"([^\"]*)\"", options: .regularExpression) else { return nil }
-        let full = String(body[r])
-        guard let q1 = full.firstIndex(of: "\"") else { return nil }
-        let sub = full[full.index(after: q1)...]
-        guard let q2 = sub.firstIndex(of: "\"") else { return nil }
-        return String(sub[..<q2])
+        guard let re = try? NSRegularExpression(pattern: #"<\#(tag)\b[^>]*?\b\#(attr)=\"([^\"]*)\""#) else { return nil }
+        let ns = body as NSString
+        guard let m = re.firstMatch(in: body, range: NSRange(location: 0, length: ns.length)),
+              m.numberOfRanges >= 2, m.range(at: 1).location != NSNotFound else { return nil }
+        return ns.substring(with: m.range(at: 1))
     }
 
     /// 从 TrackMetaData（GetPositionInfo 返回的）提取标题
@@ -120,7 +116,9 @@ private final class DIDLDelegate: NSObject, XMLParserDelegate {
             currentID = attrs["id"] ?? ""
             resetFields()
         case "res":
-            currentDuration = attrs["duration"]
+            // 多 <res>（转码链）取第一个（原始资源），且空 res 不保留上个条目的残留
+            if currentDuration == nil { currentDuration = attrs["duration"] }
+            if currentRes == nil { currentRes = "" }
         default:
             currentTag = name
         }
@@ -144,7 +142,9 @@ private final class DIDLDelegate: NSObject, XMLParserDelegate {
                                    albumArtURI: currentArt, artist: currentArtist,
                                    album: currentAlbum, duration: currentDuration))
         case "dc:title": currentTitle = text
-        case "res": currentRes = text.isEmpty ? currentRes : text
+        case "res":
+            if let r = currentRes, r.isEmpty, !text.isEmpty { currentRes = text }
+            else if currentRes == nil { currentRes = text.isEmpty ? nil : text }
         case "upnp:albumArtURI": currentArt = text
         case "upnp:artist": currentArtist = text
         case "upnp:album": currentAlbum = text

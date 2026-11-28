@@ -2,6 +2,7 @@ import Foundation
 import MediaPlayer
 
 /// 锁屏 / 控制中心 Now Playing 集成（系统标准卡片，无 Live Activity）
+@MainActor
 final class NowPlayingManager {
     static let shared = NowPlayingManager()
 
@@ -14,7 +15,6 @@ final class NowPlayingManager {
     var onNext: (() -> Void)?
     var onPrev: (() -> Void)?
     var onSeek: ((Double) -> Void)?
-    var onVolume: ((Float) -> Void)? // 系统音量键 → 音箱音量（可选映射）
 
     private init() {}
 
@@ -41,27 +41,26 @@ final class NowPlayingManager {
         (MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPNowPlayingInfoPropertyPlaybackRate] as? Double ?? 0) > 0
     }
 
-    /// 用渲染器状态刷新锁屏卡片
+    /// 用渲染器状态刷新锁屏卡片（在 MainActor 上下文中调用）
     func updateFromRenderer(_ r: MediaRenderer) {
-        Task { @MainActor in
-            var info: [String: Any] = [
-                MPMediaItemPropertyTitle: r.currentTrackTitle.isEmpty ? "未知曲目" : r.currentTrackTitle,
-                MPMediaItemPropertyArtist: "",
-                MPMediaItemPropertyAlbumTitle: "",
-                MPMediaItemPropertyPlaybackDuration: max(Double(r.durationSeconds), 0.1),
-                MPNowPlayingInfoPropertyElapsedPlaybackTime: r.positionSeconds,
-                MPNowPlayingInfoPropertyPlaybackRate: r.transportState == "PLAYING" ? 1.0 : 0.0,
-                MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue
-            ]
-            if let art = PlayerController.shared.currentArtwork {
-                info[MPMediaItemPropertyArtwork] = art
-            }
-            MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        // 音箱模式才更新，防止手机播放时被音箱旧状态覆盖
+        guard PlayerController.shared.output == .speaker else { return }
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: r.currentTrackTitle.isEmpty ? "未知曲目" : r.currentTrackTitle,
+            MPMediaItemPropertyArtist: "",
+            MPMediaItemPropertyAlbumTitle: "",
+            MPMediaItemPropertyPlaybackDuration: max(Double(r.durationSeconds), 0.1),
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: r.positionSeconds,
+            MPNowPlayingInfoPropertyPlaybackRate: r.transportState == "PLAYING" ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue
+        ]
+        if let art = PlayerController.shared.currentArtwork {
+            info[MPMediaItemPropertyArtwork] = art
         }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 
     /// 手机本机播放模式刷新锁屏卡片
-    @MainActor
     func updateFromLocal(title: String, artist: String, album: String, position: Double, duration: Double, playing: Bool) {
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: title.isEmpty ? "未知曲目" : title,
@@ -79,8 +78,6 @@ final class NowPlayingManager {
     }
 
     func clear() {
-        Task { @MainActor in
-            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 }

@@ -3,7 +3,7 @@ import Foundation
 /// 精简 SOAP 客户端：POST SOAPAction 控制指令，解析裸响应 XML 值。
 final class SoapClient {
     let baseURL: URL
-    var session: URLSession = .shared
+    let session: URLSession = .shared
 
     init(baseURL: URL) { self.baseURL = baseURL }
 

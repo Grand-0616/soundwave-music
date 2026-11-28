@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject var theme: ThemeManager
     @ObservedObject private var devices = DeviceStore.shared
+    @ObservedObject private var appLog = AppLog.shared
     @State private var rendererHost = AppConfig.rendererHost
     @State private var rendererPort = String(AppConfig.rendererPort)
     @State private var nasBase = AppConfig.mediaServerBase
@@ -76,7 +77,7 @@ struct SettingsView: View {
                 Section("诊断") {
                     DisclosureGroup("最近日志（截图即可）") {
                         ScrollView {
-                            Text(AppLog.shared.tail(40))
+                            Text(appLog.tail(40))
                                 .font(.system(size: 10, design: .monospaced))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }

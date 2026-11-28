@@ -15,9 +15,9 @@ final class LibraryStore: ObservableObject {
     /// 专辑 → 曲目 缓存
     private var albumTracks: [String: [MediaItem]] = [:]
 
-    private var soap: SoapClient {
-        let base = AppConfig.mediaServerBase
-        return SoapClient(baseURL: URL(string: base)!)
+    private var soap: SoapClient? {
+        guard let url = URL(string: AppConfig.mediaServerBase), !AppConfig.mediaServerBase.isEmpty else { return nil }
+        return SoapClient(baseURL: url)
     }
 
     private init() {}
@@ -40,8 +40,10 @@ final class LibraryStore: ObservableObject {
         var offset = startIndex
         let page = count
         repeat {
+            guard offset < 100_000 else { break }   // 分页安全上限
             let batch = await browsePage(objectID: objectID, filter: filter, startIndex: offset, count: page)
             out.append(contentsOf: batch)
+            if batch.isEmpty { break }
             offset += batch.count
             if batch.count < page { break }
         } while true
@@ -52,6 +54,10 @@ final class LibraryStore: ObservableObject {
     private func browsePage(objectID: String, filter: String, startIndex: Int, count: Int, silent: Bool = false) async -> [MediaItem] {
         do {
             logd("Browse", "id=\(objectID) index=\(startIndex) → \(AppConfig.mediaServerBase)\(AppConfig.contentDirControlPath)")
+            guard let soap else {
+                logd("Browse", "未配置媒体服务器")
+                return []
+            }
             let xml = try await soap.call(
                 serviceType: "urn:schemas-upnp-org:service:ContentDirectory:1",
                 controlPath: AppConfig.contentDirControlPath,
@@ -146,7 +152,7 @@ final class LibraryStore: ObservableObject {
                                   album: nil, duration: nil)
                     }
                     .sorted { $0.title < $1.title }
-                for (name, tracks) in grouped { albumTracks[name] = tracks }
+                for (_, tracks) in grouped { albumTracks[tracks[0].id] = tracks }
                 allSongs = list.filter { $0.resURL != nil }
             } else {
                 albums = containers

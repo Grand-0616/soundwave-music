@@ -1,22 +1,28 @@
 import Foundation
+import Combine
 
-/// 全局运行日志：环形缓冲，Settings 可导出
-final class AppLog: @unchecked Sendable {
+/// 全局运行日志：环形缓冲，Settings 可导出；revision 变化驱动 UI 刷新
+final class AppLog: ObservableObject, @unchecked Sendable {
     static let shared = AppLog()
     private var lines: [String] = []
     private let lock = NSLock()
-    private let df: DateFormatter = {
+
+    /// 每次写入 +1，UI 用它感知变化
+    @Published private(set) var revision: Int = 0
+
+    private func stamp() -> String {
         let f = DateFormatter()
         f.dateFormat = "HH:mm:ss.SSS"
-        return f
-    }()
+        return f.string(from: Date())
+    }
 
     func log(_ tag: String, _ msg: String) {
-        let line = "\(df.string(from: Date())) [\(tag)] \(msg)"
+        let line = "\(stamp()) [\(tag)] \(msg)"
         lock.lock()
         lines.append(line)
         if lines.count > 3000 { lines.removeFirst(lines.count - 3000) }
         lock.unlock()
+        DispatchQueue.main.async { [weak self] in self?.revision &+= 1 }
         print(line)
     }
 
@@ -39,6 +45,7 @@ final class AppLog: @unchecked Sendable {
 
     func clear() {
         lock.lock(); lines.removeAll(); lock.unlock()
+        DispatchQueue.main.async { [weak self] in self?.revision &+= 1 }
     }
 }
 

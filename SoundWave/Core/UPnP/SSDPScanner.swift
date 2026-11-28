@@ -168,17 +168,19 @@ enum SSDPScanner {
                         for port in Self.commonPorts { for path in Self.commonDescPaths { u.append("http://\(ip):\(port)\(path)") } }
                         return u
                     }()
+                    // 不共享可变 hit 变量（避免子任务数据竞争）：各自探测，父任务取第一个命中
                     var hit: String? = nil
                     await withTaskGroup(of: String?.self) { sub in
                         for u in urls {
                             sub.addTask {
-                                guard hit == nil else { return nil }
-                                var req = URLRequest(url: URL(string: u)!)
+                                guard let url = URL(string: u) else { return nil }
+                                var req = URLRequest(url: url)
                                 req.timeoutInterval = Double(timeoutMs) / 1000.0
                                 guard let (data, resp) = try? await URLSession.shared.data(for: req),
-                                      (resp as? HTTPURLResponse)?.statusCode == 200,
-                                      let body = String(data: data, encoding: .utf8),
-                                      body.contains("<deviceType>") || body.contains("friendlyName") else { return nil }
+                                      (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+                                // 容错解码：脏标签可能含非法 UTF-8
+                                let body = String(decoding: data, as: UTF8.self)
+                                guard body.contains("<deviceType>") || body.contains("friendlyName") else { return nil }
                                 return u
                             }
                         }
