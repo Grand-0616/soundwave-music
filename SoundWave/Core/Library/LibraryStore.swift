@@ -1,8 +1,8 @@
 import Foundation
 
 /// 曲库：Browse fnos 的 ContentDirectory
-/// 层级策略：MiniDLNA 目录树 = 根 → Music/Pictures/Video → 分类(Albums/Artists) → 专辑容器 → 曲目。
-/// 递归下钻（限深 5 层）找"叶子容器"（直接包含音频 item 的容器）当专辑；艺术家从曲目元数据聚合。
+/// MiniDLNA 结构：根 → Music → Album/Artist/All Music 分类 → 内容。
+/// 策略：先找"音乐"容器，再取其下的 Album/Artist/All Music 分类，各一次 Browse 搞定。
 @MainActor
 final class LibraryStore: ObservableObject {
     static let shared = LibraryStore()
@@ -13,7 +13,7 @@ final class LibraryStore: ObservableObject {
     @Published var loading = false
     @Published var lastError: String?
 
-    /// 专辑 → 曲目 缓存（loadLibrary 下钻时顺便填好，点专辑秒开）
+    /// 专辑 → 曲目 缓存
     private var albumTracks: [String: [MediaItem]] = [:]
 
     private var soap: SoapClient {
@@ -34,9 +34,22 @@ final class LibraryStore: ObservableObject {
 
     // MARK: - Browse
 
-    /// Browse 一个容器（objectID = "0" 为根）
+    /// Browse 一个容器（objectID = "0" 为根），自动分页拉全
     func browse(objectID: String = "0", filter: String = "*", startIndex: Int = 0, count: Int = 500) async -> [MediaItem] {
         guard !AppConfig.mediaServerBase.isEmpty else { return [] }
+        var out: [MediaItem] = []
+        var offset = startIndex
+        let page = count
+        repeat {
+            let batch = await browsePage(objectID: objectID, filter: filter, startIndex: offset, count: page)
+            out.append(contentsOf: batch)
+            offset += batch.count
+            if batch.count < page { break }
+        } while true
+        return out
+    }
+
+    private func browsePage(objectID: String, filter: String, startIndex: Int, count: Int) async -> [MediaItem] {
         do {
             let xml = try await soap.call(
                 serviceType: "urn:schemas-upnp-org:service:ContentDirectory:1",
@@ -58,91 +71,106 @@ final class LibraryStore: ObservableObject {
         }
     }
 
-    // MARK: - 递归下钻
+    // MARK: - 分类识别
 
-    /// 跳过非音频的顶层容器（MiniDLNA 的 Picture/Video/Browse Folders 等）
-    private static func isIrrelevant(_ title: String) -> Bool {
-        let t = title.lowercased()
-        return t.contains("picture") || t.contains("video")
-            || t.contains("browse folders") || t.contains("浏览文件夹")
-            || t.contains("all music") || t.contains("all songs") || t.contains("all audio")
-            || title.contains("图片") || title.contains("视频")
-            || title.contains("照片") || title.contains("所有歌曲") || title.contains("全部歌曲")
-            || title.contains("所有音乐")
+    private static func isMusicRoot(_ c: MediaItem) -> Bool {
+        let t = c.title.lowercased()
+        return t == "music" || t.contains("audio") || c.title.contains("音乐")
     }
 
-    /// 加载曲库：从根 BFS 下钻，叶子容器（子项里有曲目的）= 专辑
+    /// 命名分类匹配
+    private static func match(_ c: MediaItem, keys: [String]) -> Bool {
+        let t = c.title.lowercased()
+        return keys.contains { t.contains($0) || c.title.contains($0) }
+    }
+
+    // MARK: - 加载曲库
+
     func loadLibrary() async {
         loading = true
         defer { loading = false }
 
-        var albumsOut: [MediaItem] = []
-        var songsOut: [MediaItem] = []
-        var tracksCache: [String: [MediaItem]] = [:]
-        var visited = Set<String>()
+        let root = await browsePage(objectID: "0", filter: "*", startIndex: 0, count: 500)
+        let rootContainers = root.filter(\.isContainer)
 
-        // BFS 队列：(容器ID, 深度)；根深度 0
-        var queue: [(String, Int)] = [("0", 0)]
-        var head = 0
-        let maxDepth = 5
+        // 1) 找音乐根（MiniDLNA: "Music"；也有服务器直接在根放 Album/Artist）
+        var scope: [MediaItem]
+        if let music = rootContainers.first(where: Self.isMusicRoot) {
+            scope = await browsePage(objectID: music.id, filter: "*", startIndex: 0, count: 500).filter(\.isContainer)
+        } else {
+            scope = rootContainers
+        }
 
-        while head < queue.count {
-            let (id, depth) = queue[head]; head += 1
-            guard !visited.contains(id) else { continue }
-            visited.insert(id)
+        // 2) 取分类容器
+        var albumDir = scope.first(where: { Self.match($0, keys: ["album", "专辑"]) && !Self.match($0, keys: ["all"]) })
+        var artistDir = scope.first(where: { Self.match($0, keys: ["artist", "艺术家", "歌手"]) && !Self.match($0, keys: ["all"]) })
+        let allMusicDir = scope.first(where: { Self.match($0, keys: ["all music", "all songs", "所有歌曲", "全部歌曲", "所有音乐", "all audio"]) })
 
-            let children = await browse(objectID: id)
-            let items = children.filter { !$0.isContainer && $0.resURL != nil }
-            let containers = children.filter(\.isContainer)
+        // 3) 分类都没有 → 兜底：把 scope 容器本身当专辑（老行为）
+        if albumDir == nil && artistDir == nil {
+            albums = scope
+            allSongs = root.filter { !$0.isContainer && $0.resURL != nil }
+            return
+        }
 
-            if !items.isEmpty && depth > 0 {
-                // 非根的叶子容器：子项直接是曲目 → 这是一张专辑
-                let art = items.first?.albumArtURI
-                let artistName = items.first?.artist
-                let name = items.first?.album ?? albumTitle(for: id, children: children)
-                albumsOut.append(MediaItem(id: id, title: name, isContainer: true,
-                                          resURL: nil, albumArtURI: art,
-                                          artist: artistName, album: nil, duration: nil))
-                tracksCache[id] = items
-                songsOut.append(contentsOf: items)
-            } else if !items.isEmpty && depth == 0 {
-                // 根直接平铺歌曲（无专辑结构的服务器）
-                songsOut = items
+        // 4) 专辑墙
+        if let ad = albumDir {
+            let list = await browse(objectID: ad.id)
+            // 列表项应是容器（专辑）；若服务器平铺歌曲则按 album 元数据归组
+            let containers = list.filter(\.isContainer)
+            if containers.isEmpty {
+                let grouped = Dictionary(grouping: list.filter { $0.resURL != nil }) { $0.album ?? "未知专辑" }
+                albums = grouped
+                    .filter { !$0.value.isEmpty }
+                    .map { (name, tracks) in
+                        MediaItem(id: tracks[0].id, title: name, isContainer: true, resURL: nil,
+                                  albumArtURI: tracks[0].albumArtURI, artist: tracks[0].artist,
+                                  album: nil, duration: nil)
+                    }
+                    .sorted { $0.title < $1.title }
+                for (name, tracks) in grouped { albumTracks[name] = tracks }
+                allSongs = list.filter { $0.resURL != nil }
+            } else {
+                albums = containers
+                allSongs = []
             }
+        }
 
-            guard depth < maxDepth else { continue }
-            // 继续下钻纯容器目录（Music/分类目录），跳过无关分类
-            for c in containers where !Self.isIrrelevant(c.title) {
-                queue.append((c.id, depth + 1))
+        // 5) 艺术家
+        if let ar = artistDir {
+            let list = await browse(objectID: ar.id)
+            let containers = list.filter(\.isContainer)
+            if !containers.isEmpty {
+                artists = containers
+            } else if allSongs.isEmpty == false {
+                var order: [String] = []
+                var seen = Set<String>()
+                for s in allSongs {
+                    guard let a = s.artist, !a.isEmpty, seen.insert(a).inserted else { continue }
+                    order.append(a)
+                }
+                artists = order.map { name in
+                    MediaItem(id: "artist:\(name)", title: name, isContainer: true, resURL: nil,
+                              albumArtURI: nil, artist: name, album: nil, duration: nil)
+                }
+            }
+        } else if allSongs.isEmpty == false {
+            var order: [String] = []
+            var seen = Set<String>()
+            for s in allSongs {
+                guard let a = s.artist, !a.isEmpty, seen.insert(a).inserted else { continue }
+                order.append(a)
+            }
+            artists = order.map { name in
+                MediaItem(id: "artist:\(name)", title: name, isContainer: true, resURL: nil,
+                          albumArtURI: nil, artist: name, album: nil, duration: nil)
             }
         }
 
-        // 去重（Artists/Genres 等多路径会引到同一专辑）
-        var seen = Set<String>()
-        let deduped = albumsOut.filter { seen.insert($0.id).inserted }
-
-        albums = deduped
-        allSongs = songsOut
-        albumTracks = tracksCache
-
-        // 艺术家视图：从曲目元数据聚合
-        var order: [String] = []
-        var byArtist: [String: Int] = [:]
-        for s in songsOut {
-            guard let a = s.artist, !a.isEmpty else { continue }
-            if byArtist[a] == nil { order.append(a); byArtist[a] = 0 }
-            byArtist[a]! += 1
+        // 6) 全部歌曲（分页拉全，供歌曲页/搜索用）
+        if let am = allMusicDir, allSongs.isEmpty {
+            allSongs = await browse(objectID: am.id)
         }
-        artists = order.map { name in
-            MediaItem(id: "artist:\(name)", title: name, isContainer: true, resURL: nil,
-                     albumArtURI: nil, artist: name, album: nil, duration: nil)
-        }
-    }
-
-    /// 容器没有自带名字时（用 id 层层 Browse 的场景），从子项反推专辑名
-    private func albumTitle(for id: String, children: [MediaItem]) -> String {
-        if let t = children.first(where: { $0.album?.isEmpty == false })?.album { return t }
-        return children.first?.album ?? id
     }
 
     /// 专辑/艺术家 详情曲目
