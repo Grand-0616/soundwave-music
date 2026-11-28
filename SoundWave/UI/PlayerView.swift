@@ -171,7 +171,7 @@ struct PlayerView: View {
                         }
                     } label: {
                         controlPillLabel(icon: "timer",
-                                          text: player.sleepTimerEnd.map { "剩余 \($0.timeIntervalSinceNow / 60, specifier: "%.0f") 分" } ?? "定时")
+                                          text: player.sleepTimerEnd.map { "剩余 \(Int($0.timeIntervalSinceNow / 60)) 分" } ?? "定时")
                     }
                 }
                 .padding(.top, 18)
