@@ -21,6 +21,7 @@ targets:
         CODE_SIGN_IDENTITY: ""
         ENABLE_PREVIEWS: "YES"
         INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "SoundWave 需要访问局域网以发现和控制 DLNA 音箱及媒体服务器。"
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES"
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait"
         INFOPLIST_KEY_UIBackgroundModes: "audio"

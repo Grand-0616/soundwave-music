@@ -19,6 +19,14 @@ final class LibraryStore: ObservableObject {
 
     private init() {}
 
+    /// 切换媒体服务器后调用：清缓存并重载
+    func handleServerChanged() {
+        albums = []
+        allSongs = []
+        artists = []
+        Task { await loadLibrary() }
+    }
+
     // MARK: - Browse
 
     /// Browse 一个容器（objectID = "0" 为根）

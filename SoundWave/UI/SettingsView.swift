@@ -3,6 +3,7 @@ import SwiftUI
 /// 设置页：外观 / 强调色 / 亮度 / 设备连接
 struct SettingsView: View {
     @EnvironmentObject var theme: ThemeManager
+    @ObservedObject private var devices = DeviceStore.shared
     @State private var rendererHost = AppConfig.rendererHost
     @State private var rendererPort = String(AppConfig.rendererPort)
     @State private var nasBase = AppConfig.mediaServerBase
@@ -11,6 +12,17 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section("设备管理") {
+                    NavigationLink {
+                        DeviceManagerView()
+                    } label: {
+                        LabeledContent("DLNA 音箱", value: DeviceStore.shared.selectedRenderer?.name ?? "未选择")
+                        LabeledContent("曲库服务器", value: DeviceStore.shared.selectedServer?.name ?? "未选择")
+                    }
+                    Text("支持自动扫描局域网设备与手动添加；点击进入管理。")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+
                 Section("外观") {
                     Picker("外观模式", selection: $theme.appearance) {
                         ForEach(ThemeManager.Appearance.allCases) { Text($0.rawValue).tag($0) }

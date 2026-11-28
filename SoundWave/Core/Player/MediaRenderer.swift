@@ -5,15 +5,15 @@ import Foundation
 final class MediaRenderer: ObservableObject {
     static let shared = MediaRenderer()
 
-    let host: String
-    let port: Int
+    var host: String { AppConfig.rendererHost }
+    var port: Int { AppConfig.rendererPort }
     private var soap: SoapClient { SoapClient(baseURL: URL(string: "http://\(AppConfig.rendererHost):\(AppConfig.rendererPort)")!) }
 
-    // 华为 Sound 实测 controlURL（description.xml 已验证）
+    // 华为 Sound 实测 controlURL（description.xml 已验证）；换设备时从 DeviceStore 取
     static let avTransportType = "urn:schemas-upnp-org:service:AVTransport:1"
     static let renderingControlType = "urn:schemas-upnp-org:service:RenderingControl:1"
-    let avTransportPath = "/upnp/control/rendertransport1"
-    let renderingControlPath = "/upnp/control/rendercontrol1"
+    var avTransportPath: String { DeviceStore.shared.selectedRenderer?.avTransportPath ?? "/upnp/control/rendertransport1" }
+    var renderingControlPath: String { DeviceStore.shared.selectedRenderer?.renderingControlPath ?? "/upnp/control/rendercontrol1" }
 
     @Published var volume: Int = 0
     @Published var transportState: String = "STOPPED"   // PLAYING / PAUSED_PLAYBACK / STOPPED
@@ -24,10 +24,7 @@ final class MediaRenderer: ObservableObject {
 
     private var pollTask: Task<Void, Never>?
 
-    private init() {
-        host = AppConfig.rendererHost
-        port = AppConfig.rendererPort
-    }
+    private init() {}
 
     // MARK: - 播放控制
 
