@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import MediaPlayer
 
 /// 播放编排：队列管理 + 推流到音箱 + 锁屏集成
 @MainActor

@@ -38,7 +38,7 @@ final class NowPlayingManager {
     }
 
     private var isPlaying: Bool {
-        (MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyPlaybackRate] as? Double ?? 0) > 0
+        (MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPNowPlayingInfoPropertyPlaybackRate] as? Double ?? 0) > 0
     }
 
     /// 用渲染器状态刷新锁屏卡片
@@ -48,7 +48,7 @@ final class NowPlayingManager {
                 MPMediaItemPropertyTitle: r.currentTrackTitle.isEmpty ? "未知曲目" : r.currentTrackTitle,
                 MPMediaItemPropertyArtist: "",
                 MPMediaItemPropertyAlbumTitle: "",
-                MPMediaItemPropertyPlaybackDuration: max(r.durationSeconds, 0.1),
+                MPMediaItemPropertyPlaybackDuration: max(Double(r.durationSeconds), 0.1),
                 MPNowPlayingInfoPropertyElapsedPlaybackTime: r.positionSeconds,
                 MPNowPlayingInfoPropertyPlaybackRate: r.transportState == "PLAYING" ? 1.0 : 0.0,
                 MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue
