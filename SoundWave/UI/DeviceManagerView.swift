@@ -3,10 +3,13 @@ import SwiftUI
 /// 设备管理：自动扫描 + 手动添加（音箱 / 媒体服务器），仿 mconnect 设备选择页
 struct DeviceManagerView: View {
     @ObservedObject private var store = DeviceStore.shared
-    @State private var showAddSheet = false
-    @State private var addKind: UPnPDevice.Kind = .renderer
-    @State private var addHost = ""
-    @State private var addPort = ""
+    @State private var addTarget: AddTarget?
+    @State private var addError: String?
+
+    struct AddTarget: Identifiable {
+        let kind: UPnPDevice.Kind
+        var id: String { kind.rawValue }
+    }
 
     var body: some View {
         List {
@@ -26,7 +29,13 @@ struct DeviceManagerView: View {
             }
         }
         .refreshable { await store.scan() }
-        .sheet(isPresented: $showAddSheet) { addSheet }
+        .sheet(item: $addTarget) { target in addSheet(target) }
+        .alert("添加失败", isPresented: Binding(
+            get: { addError != nil }, set: { if !$0 { addError = nil } })) {
+            Button("好", role: .cancel) { }
+        } message: {
+            Text(addError ?? "")
+        }
     }
 
     // MARK: - 播放设备
@@ -40,10 +49,7 @@ struct DeviceManagerView: View {
                 indexSet.map { store.renderers[$0] }.forEach { store.remove($0) }
             }
             Button {
-                addKind = .renderer
-                addPort = "49494"
-                addHost = ""
-                showAddSheet = true
+                addTarget = AddTarget(kind: .renderer)
             } label: {
                 Label("手动添加音箱", systemImage: "plus.circle")
             }
@@ -69,10 +75,7 @@ struct DeviceManagerView: View {
                 indexSet.map { store.servers[$0] }.forEach { store.remove($0) }
             }
             Button {
-                addKind = .server
-                addPort = "8200"
-                addHost = ""
-                showAddSheet = true
+                addTarget = AddTarget(kind: .server)
             } label: {
                 Label("手动添加服务器", systemImage: "plus.circle")
             }
@@ -108,36 +111,57 @@ struct DeviceManagerView: View {
 
     // MARK: - 手动添加 Sheet
 
-    private var addSheet: some View {
-        NavigationStack {
+    @State private var addHost = ""
+    @State private var addPort = ""
+    @State private var adding = false
+
+    private func addSheet(_ target: AddTarget) -> some View {
+        let isRenderer = target.kind == .renderer
+        return NavigationStack {
             Form {
                 Section {
-                    LabeledContent("类型", value: addKind == .renderer ? "音箱（渲染器）" : "媒体服务器（曲库）")
-                    TextField("IP 地址，如 192.168.50.209", text: $addHost)
+                    LabeledContent("类型", value: isRenderer ? "音箱（渲染器）" : "媒体服务器（曲库）")
+                    TextField(isRenderer ? "IP 地址，如 192.168.50.209" : "IP 地址，如 192.168.50.20", text: $addHost)
                         .keyboardType(.decimalPad)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
-                    TextField("端口", text: $addPort)
+                    TextField("端口", text: Binding(
+                        get: { addPort.isEmpty ? (isRenderer ? "49494" : "8200") : addPort },
+                        set: { addPort = $0 }))
                         .keyboardType(.numberPad)
                 } footer: {
-                    Text("会尝试抓取设备的 description.xml 自动补全信息，失败也可保存。")
+                    Text("添加时会连接该地址验证设备信息；连不上会提示，不会再静默保存错误配置。")
                 }
             }
-            .navigationTitle(addKind == .renderer ? "添加音箱" : "添加服务器")
+            .navigationTitle(isRenderer ? "添加音箱" : "添加服务器")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { showAddSheet = false }
+                    Button("取消") { addTarget = nil }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("添加") {
-                        let host = addHost.trimmingCharacters(in: .whitespaces)
-                        guard !host.isEmpty, let port = Int(addPort), port > 0 else { return }
-                        showAddSheet = false
-                        Task { await store.addManual(kind: addKind, host: host, port: port) }
+                    if adding {
+                        ProgressView()
+                    } else {
+                        Button("添加") {
+                            let host = addHost.trimmingCharacters(in: .whitespaces)
+                            guard !host.isEmpty, let port = Int(addPort.isEmpty ? (isRenderer ? "49494" : "8200") : addPort), port > 0 else { return }
+                            adding = true
+                            let kind = target.kind
+                            Task {
+                                let ok = await store.addManual(kind: kind, host: host, port: port)
+                                adding = false
+                                if ok {
+                                    addTarget = nil
+                                } else {
+                                    addError = "无法连接 \(host):\(port)。请检查：①iPhone 与设备在同一 Wi-Fi；②系统设置 → 隐私 → 本地网络 已允许 SoundWave；③地址和端口无误。"
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
         .presentationDetents([.medium])
+        .onDisappear { addHost = ""; addPort = ""; adding = false }
     }
 }

@@ -143,23 +143,30 @@ final class DeviceStore: ObservableObject {
 
     // MARK: - 手动添加 / 删除
 
-    /// 手动添加：尝试多个常见描述路径抓 description.xml，失败也允许保存（用默认路径）
-    func addManual(kind: UPnPDevice.Kind, host: String, port: Int) async {
+    /// 手动添加：尝试多个常见描述路径抓 description.xml；连不上返回 false（不再静默保存）
+    @discardableResult
+    func addManual(kind: UPnPDevice.Kind, host: String, port: Int) async -> Bool {
         var hit: SSDPScanner.DeviceHit? = nil
         for path in SSDPScanner.commonDescPaths {
-            hit = await SSDPScanner.fetchDevice(at: "http://\(host):\(port)\(path)")
+            var req = URLRequest(url: URL(string: "http://\(host):\(port)\(path)")!)
+            req.timeoutInterval = 4
+            hit = await SSDPScanner.fetchDevice(request: req)
             if hit != nil { break }
         }
-        if hit == nil {
-            hit = SSDPScanner.DeviceHit(name: host, host: host, port: port,
-                                         isRenderer: kind == .renderer, isServer: kind == .server,
-                                         avTransportPath: nil, renderingControlPath: nil, contentDirPath: nil)
+        guard var found = hit else { return false }
+        // 类型不符也接受（手动指定优先）：用户说它是服务器就按服务器
+        if kind == .server {
+            found = SSDPScanner.DeviceHit(name: found.name, host: found.host, port: found.port,
+                                          isRenderer: false, isServer: true,
+                                          avTransportPath: nil, renderingControlPath: nil,
+                                          contentDirPath: found.contentDirPath)
         }
         await MainActor.run {
-            self.ingest(hits: [hit!])
+            self.ingest(hits: [found])
             let id = "\(kind.rawValue):\(host):\(port)"
             if kind == .renderer { self.selectedRendererID = id } else { self.selectedServerID = id }
         }
+        return true
     }
 
     func remove(_ device: UPnPDevice) {

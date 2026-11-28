@@ -131,7 +131,14 @@ enum SSDPScanner {
     /// 抓 description.xml 并解析设备信息
     static func fetchDevice(at location: String) async -> DeviceHit? {
         guard let url = URL(string: location) else { return nil }
-        guard let (data, resp) = try? await URLSession.shared.data(from: url),
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 4
+        return await fetchDevice(request: req)
+    }
+
+    static func fetchDevice(request: URLRequest) async -> DeviceHit? {
+        guard let url = request.url else { return nil }
+        guard let (data, resp) = try? await URLSession.shared.data(for: request),
               (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return DescriptionParser.parse(data: data, baseURL: url)
     }
