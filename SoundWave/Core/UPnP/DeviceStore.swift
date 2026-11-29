@@ -117,8 +117,8 @@ final class DeviceStore: ObservableObject {
         scanning = true
         defer { scanning = false }
         // 先全部标记离线，扫描命中的再标记在线
-        for dev in renderers { dev.isOnline = false }
-        for dev in servers { dev.isOnline = false }
+        for i in renderers.indices { renderers[i].isOnline = false }
+        for i in servers.indices { servers[i].isOnline = false }
         let hits = await SSDPScanner.scan(timeoutMs: timeoutMs)
         let before = renderers.count + servers.count
         ingest(hits: hits)
