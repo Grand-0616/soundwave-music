@@ -20,6 +20,8 @@ struct UPnPDevice: Codable, Identifiable, Equatable {
     /// 服务器凭据（Navidrome/Emby 需要）
     var serverUser: String?
     var serverPass: String?
+    /// 最近一次扫描是否在线（扫描时更新）
+    var isOnline: Bool = false
 }
 
 /// 设备仓库：自动发现 + 手动添加 + 选中设备持久化（写回 AppConfig）
@@ -114,13 +116,17 @@ final class DeviceStore: ObservableObject {
     func scan(timeoutMs: Int = 3000) async {
         scanning = true
         defer { scanning = false }
+        // 先全部标记离线，扫描命中的再标记在线
+        renderers.forEach { niu.isOnline = false }
+        servers.forEach { niu.isOnline = false }
         let hits = await SSDPScanner.scan(timeoutMs: timeoutMs)
         let before = renderers.count + servers.count
         ingest(hits: hits)
         let added = renderers.count + servers.count - before
+        let onlineCount = renderers.filter(\.isOnline).count + servers.filter(\.isOnline).count
         lastScanSummary = hits.isEmpty
             ? "未发现设备。\(SSDPScanner.lastDiagnostics)。请确认 iPhone 与 NAS 同一路由器，且已允许 SoundWave 使用本地网络；也可手动添加（飞牛 NAS 通常填 IP:8200）。"
-            : (added > 0 ? "发现 \(added) 台新设备（共 \(hits.count) 台在线）" : "扫描完成，设备已在列表中")
+            : (added > 0 ? "发现 \(added) 台新设备（共 \(onlineCount) 台在线）" : "扫描完成，\(onlineCount) 台设备在线")
     }
 
     @discardableResult
@@ -131,16 +137,20 @@ final class DeviceStore: ObservableObject {
                 let dev = UPnPDevice(name: h.name, host: h.host, port: h.port, kind: .renderer,
                                      avTransportPath: h.avTransportPath ?? "/upnp/control/rendertransport1",
                                      renderingControlPath: h.renderingControlPath ?? "/upnp/control/rendercontrol1",
-                                     contentDirPath: nil)
-                if !renderers.contains(where: { $0.id == dev.id }) {
+                                     contentDirPath: nil, isOnline: true)
+                if let idx = renderers.firstIndex(where: { $0.id == dev.id }) {
+                    renderers[idx].isOnline = true
+                } else {
                     renderers.append(dev); changed = true
                 }
             }
             if h.isServer {
                 let dev = UPnPDevice(name: h.name, host: h.host, port: h.port, kind: .server,
                                      avTransportPath: nil, renderingControlPath: nil,
-                                     contentDirPath: h.contentDirPath)
-                if !servers.contains(where: { $0.id == dev.id }) {
+                                     contentDirPath: h.contentDirPath, isOnline: true)
+                if let idx = servers.firstIndex(where: { $0.id == dev.id }) {
+                    servers[idx].isOnline = true
+                } else {
                     servers.append(dev); changed = true
                 }
             }

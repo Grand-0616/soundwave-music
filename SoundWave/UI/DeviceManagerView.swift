@@ -5,6 +5,7 @@ struct DeviceManagerView: View {
     @ObservedObject private var store = DeviceStore.shared
     @State private var addTarget: AddTarget?
     @State private var addError: String?
+    @State private var testResult: String?
 
     struct AddTarget: Identifiable {
         let kind: UPnPDevice.Kind
@@ -35,6 +36,12 @@ struct DeviceManagerView: View {
             Button("好", role: .cancel) { }
         } message: {
             Text(addError ?? "")
+        }
+        .alert("测试结果", isPresented: Binding(
+            get: { testResult != nil }, set: { if !$0 { testResult = nil } })) {
+            Button("好", role: .cancel) { }
+        } message: {
+            Text(testResult ?? "")
         }
     }
 
@@ -95,9 +102,21 @@ struct DeviceManagerView: View {
             HStack {
                 Image(systemName: dev.kind == .renderer ? "hifispeaker.2.fill" : "externaldrive.fill")
                     .foregroundColor(selected ? .accentColor : .secondary)
+                    .opacity(dev.isOnline ? 1 : 0.4)
                 VStack(alignment: .leading) {
-                    Text(dev.name)
-                        .foregroundColor(selected ? .accentColor : .primary)
+                    HStack(spacing: 6) {
+                        Text(dev.name)
+                            .foregroundColor(selected ? .accentColor : .primary)
+                        if dev.isOnline {
+                            Label("在线", systemImage: "checkmark.circle.fill")
+                                .font(.caption2)
+                                .foregroundColor(.green)
+                        } else {
+                            Label("离线", systemImage: "circle.slash.fill")
+                                .font(.caption2)
+                                .foregroundColor(.orange)
+                        }
+                    }
                     Text("\(dev.host):\(dev.port)")
                         .font(.caption).foregroundColor(.secondary)
                 }
@@ -118,9 +137,21 @@ struct DeviceManagerView: View {
             HStack {
                 Image(systemName: "externaldrive.fill")
                     .foregroundColor(selected ? .accentColor : .secondary)
+                    .opacity(dev.isOnline ? 1 : 0.4)
                 VStack(alignment: .leading) {
-                    Text(dev.name)
-                        .foregroundColor(selected ? .accentColor : .primary)
+                    HStack(spacing: 6) {
+                        Text(dev.name)
+                            .foregroundColor(selected ? .accentColor : .primary)
+                        if dev.isOnline {
+                            Label("在线", systemImage: "checkmark.circle.fill")
+                                .font(.caption2)
+                                .foregroundColor(.green)
+                        } else {
+                            Label("离线", systemImage: "circle.slash.fill")
+                                .font(.caption2)
+                                .foregroundColor(.orange)
+                        }
+                    }
                     Text("\(dev.host):\(dev.port) · \(kindName)")
                         .font(.caption).foregroundColor(.secondary)
                 }
@@ -198,23 +229,18 @@ struct DeviceManagerView: View {
                             let kind = target.kind
                             Task {
                                 let ok = await store.addManual(kind: kind, host: host, port: port,
-                                                               serverKind: addKind,
-                                                               serverUser: addUser, serverPass: addPass)
+                                    serverKind: addKind, serverUser: addUser, serverPass: addPass)
                                 adding = false
                                 if ok {
                                     addTarget = nil
                                 } else {
-                                    addError = "无法连接 \(host):\(port)。请检查：①iPhone 与设备在同一 Wi-Fi；②系统设置 → 隐私 → 本地网络 已允许 SoundWave；③地址和端口无误。"
+                                    addError = "无法连接到 \(host):\(port)，请确认地址端口正确、iPhone 与服务器在同一局域网、已允许 SoundWave 使用本地网络。"
                                 }
                             }
                         }
                     }
                 }
             }
-        }
-        .presentationDetents([.medium])
-        .onDisappear {
-            addHost = ""; addPort = ""; addKind = .dlna; addUser = ""; addPass = ""; adding = false
         }
     }
 }
