@@ -2,7 +2,7 @@ import Foundation
 import UIKit
 import MediaPlayer
 
-/// 播放编排：队列管理 + 推流到音箱/手机本机 + 锁屏集成
+/// 播放编排：队列管理 + 循环/随机 + 推流到音箱/手机本机 + 锁屏集成 + 历史
 @MainActor
 final class PlayerController: ObservableObject {
     static let shared = PlayerController()
@@ -10,6 +10,17 @@ final class PlayerController: ObservableObject {
     enum Output: String, CaseIterable {
         case speaker = "音箱 (DLNA)"
         case phone = "手机"
+    }
+
+    enum RepeatMode: String, CaseIterable {
+        case off = "不循环"
+        case all = "列表循环"
+        case one = "单曲循环"
+    }
+
+    enum ShuffleMode: String, CaseIterable {
+        case off = "顺序播放"
+        case on = "随机播放"
     }
 
     @Published var queue: [MediaItem] = []
@@ -22,12 +33,25 @@ final class PlayerController: ObservableObject {
     @Published var output: Output {
         didSet { AppConfig.outputRaw = output.rawValue }
     }
+    @Published var repeatMode: RepeatMode {
+        didSet { AppConfig.repeatRaw = repeatMode.rawValue }
+    }
+    @Published var shuffleMode: ShuffleMode {
+        didSet { AppConfig.shuffleRaw = shuffleMode.rawValue }
+    }
+    @Published var playbackSpeed: Double {
+        didSet { AppConfig.speedRaw = String(playbackSpeed) }
+    }
+    @Published var muted: Bool {
+        didSet { AppConfig.mutedRaw = muted ? "1" : "0" }
+    }
     /// 最近一次播放错误（播放页显示）
     @Published var lastPlayError: String?
+    /// 队列是否为随机排列（供 UI 显示随机标记）
+    @Published var queueIsShuffled: Bool = false
 
     private let renderer = MediaRenderer.shared
     private let local = LocalPlayer.shared
-    /// 播放代际令牌：切歌/切输出期间过期请求自动丢弃，防止并发 SetAVTransportURI 乱序
     private var playGeneration = 0
 
     /// 双模式聚合状态（UI 统一读取，不再直连 renderer/local）
@@ -41,9 +65,14 @@ final class PlayerController: ObservableObject {
         guard d > 0 else { return 0 }
         return min(1, p / d)
     }
+    var currentItem: MediaItem? { queue.indices.contains(currentIndex) ? queue[currentIndex] : nil }
 
     private init() {
         output = Output(rawValue: AppConfig.outputRaw) ?? .speaker
+        repeatMode = RepeatMode(rawValue: AppConfig.repeatRaw) ?? .off
+        shuffleMode = ShuffleMode(rawValue: AppConfig.shuffleRaw) ?? .off
+        playbackSpeed = Double(AppConfig.speedRaw) ?? 1.0
+        muted = AppConfig.mutedRaw == "1"
         NowPlayingManager.shared.setupCommands()
         let np = NowPlayingManager.shared
         np.onPlay = { [weak self] in Task { await self?.resume() } }
@@ -54,16 +83,26 @@ final class PlayerController: ObservableObject {
         local.onEnded = { [weak self] in Task { await self?.next() } }
     }
 
+    // MARK: - 播放控制
+
     /// 播放一个曲目列表，从指定索引开始
     func play(_ items: [MediaItem], startIndex: Int = 0) async {
         guard !items.isEmpty, startIndex < items.count else { return }
-        queue = items
+        queue = buildOrder(items)
+        queueIsShuffled = shuffleMode == .on
         currentIndex = startIndex
         await playCurrent()
     }
 
     func playAlbum(_ album: MediaItem, tracks: [MediaItem]) async {
         await play(tracks, startIndex: 0)
+    }
+
+    private func buildOrder(_ items: [MediaItem]) -> [MediaItem] {
+        if shuffleMode == .on {
+            return items.shuffled()
+        }
+        return items
     }
 
     /// 插入为下一首播放；队列为空则直接播放
@@ -79,6 +118,36 @@ final class PlayerController: ObservableObject {
         queue = q
     }
 
+    // 队列操作
+    func removeFromQueue(at index: Int) async {
+        guard queue.indices.contains(index) else { return }
+        if index == currentIndex {
+            queue.remove(at: index)
+            if queue.isEmpty { await stopAll(); return }
+            currentIndex = min(currentIndex, queue.count - 1)
+            await playCurrent()
+        } else {
+            queue.remove(at: index)
+            if index < currentIndex { currentIndex -= 1 }
+        }
+    }
+
+    func moveInQueue(from: Int, to: Int) async {
+        guard queue.indices.contains(from), queue.indices.contains(to), from != to else { return }
+        let item = queue.remove(at: from)
+        queue.insert(item, at: to)
+        if from == currentIndex { currentIndex = to }
+        else if from < currentIndex && to >= currentIndex { currentIndex -= 1 }
+        else if from > currentIndex && to <= currentIndex { currentIndex += 1 }
+    }
+
+    func clearQueue() async {
+        await stopAll()
+        queue = []
+        currentIndex = 0
+        queueIsShuffled = false
+    }
+
     private func playCurrent() async {
         playGeneration += 1
         let gen = playGeneration
@@ -91,9 +160,10 @@ final class PlayerController: ObservableObject {
         isPlaying = true
         lastPlayError = nil
         loadArtwork(item)
+        FavoritesStore.shared.recordHistory(item)
 
         if output == .phone {
-            local.play(url: url)
+            await local.play(url: url, rate: playbackSpeed)
             updateLocalNowPlaying()
             return
         }
@@ -104,11 +174,10 @@ final class PlayerController: ObservableObject {
             guard gen == playGeneration else { return }   // 期间用户已切歌/切输出，放弃本次降级
             logd("Play", "推流失败: \(error)")
             lastPlayError = "音箱推流失败：\(error.localizedDescription)"
-            // 先停音箱再降级，防止 SetAVTransportURI 成功、Play 失败时音箱继续缓冲出声
             try? await renderer.stop()
             logd("Play", "自动切换到手机播放")
             output = .phone
-            local.play(url: url)
+            await local.play(url: url, rate: playbackSpeed)
             updateLocalNowPlaying()
         }
     }
@@ -126,19 +195,49 @@ final class PlayerController: ObservableObject {
     }
 
     func next() async {
-        guard currentIndex + 1 < queue.count else {
-            // 末曲播完：显式收尾，状态/锁屏/迷你条全部复位
-            await stopAll()
+        if repeatMode == .one {
+            await playCurrent()
             return
         }
-        currentIndex += 1
-        await playCurrent()
+        if currentIndex + 1 < queue.count {
+            currentIndex += 1
+            await playCurrent()
+        } else {
+            await wrapOrStop()
+        }
     }
 
     func previous() async {
-        guard currentIndex > 0 else { return }
-        currentIndex -= 1
-        await playCurrent()
+        if currentIndex > 0 {
+            currentIndex -= 1
+            await playCurrent()
+        } else {
+            await playCurrent()   // 第一首，重播
+        }
+    }
+
+    private func wrapOrStop() async {
+        if repeatMode == .all, !queue.isEmpty {
+            currentIndex = 0
+            await playCurrent()
+        } else {
+            await stopAll()
+        }
+    }
+
+    func toggleRepeat() {
+        repeatMode = ([\.off, .all, .one] as [RepeatMode])[([\.off, .all, .one] as [RepeatMode]).firstIndex(of: repeatMode)! + 1 % 3]
+    }
+
+    func toggleShuffle() {
+        shuffleMode = shuffleMode == .off ? .on : .off
+        if shuffleMode == .on, !queue.isEmpty, currentIndex > 0 {
+            // 保持当前曲目在最前，其余打乱
+            let current = queue[currentIndex]
+            let rest = queue.indices.filter { $0 != currentIndex }.map { queue[$0] }
+            queue = [current] + rest.shuffled()
+            currentIndex = 0
+        }
     }
 
     func togglePlayPause() async {
@@ -171,10 +270,20 @@ final class PlayerController: ObservableObject {
         }
     }
 
+    func setSpeed(_ r: Double) {
+        playbackSpeed = r
+        local.setRate(r)
+    }
+
+    func toggleMute() {
+        muted.toggle()
+        local.toggleMute()
+    }
+
     func stopAll() async {
         playGeneration += 1                       // 使所有在途播放请求过期
         renderer.stopPolling()                    // 停轮询，防止覆盖手机锁屏卡片
-        local.stop()
+        await local.stop()
         try? await renderer.stop()
         isPlaying = false
         NowPlayingManager.shared.clear()
@@ -186,7 +295,7 @@ final class PlayerController: ObservableObject {
         guard o != output else { return }
         let wasPlaying = isPlaying
         if output == .phone {
-            local.stop()
+            await local.stop()
         } else {
             renderer.stopPolling()                // 停轮询：不再用音箱状态覆盖手机锁屏
             try? await renderer.stop()

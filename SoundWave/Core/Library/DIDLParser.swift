@@ -1,7 +1,7 @@
 import Foundation
 
 /// DIDL-Lite 解析：ContentDirectory Browse 结果 → 媒体对象
-struct MediaItem: Identifiable, Hashable {
+struct MediaItem: Identifiable, Hashable, Codable {
     let id: String            // objectID
     let title: String
     let isContainer: Bool      // 目录（专辑/艺术家/文件夹）

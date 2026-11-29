@@ -28,4 +28,24 @@ enum AppConfig {
         get { d.string(forKey: "outputRaw") ?? "音箱 (DLNA)" }
         set { d.set(newValue, forKey: "outputRaw") }
     }
+    /// 循环模式：不循环/列表循环/单曲循环
+    static var repeatRaw: String {
+        get { d.string(forKey: "repeatRaw") ?? "不循环" }
+        set { d.set(newValue, forKey: "repeatRaw") }
+    }
+    /// 随机模式：顺序播放/随机播放
+    static var shuffleRaw: String {
+        get { d.string(forKey: "shuffleRaw") ?? "顺序播放" }
+        set { d.set(newValue, forKey: "shuffleRaw") }
+    }
+    /// 播放速度（倍速）
+    static var speedRaw: String {
+        get { d.string(forKey: "speedRaw") ?? "1.0" }
+        set { d.set(newValue, forKey: "speedRaw") }
+    }
+    /// 静音
+    static var mutedRaw: String {
+        get { d.string(forKey: "mutedRaw") ?? "0" }
+        set { d.set(newValue, forKey: "mutedRaw") }
+    }
 }

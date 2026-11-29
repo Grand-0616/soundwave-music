@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// 搜索页：胶囊搜索 + 分组结果
+/// 搜索页：胶囊搜索 + 搜索历史 + 分组结果
 struct SearchView: View {
     @EnvironmentObject var library: LibraryStore
+    @ObservedObject var fav = FavoritesStore.shared
     @State private var text = ""
     @State private var results: (songs: [MediaItem], albums: [MediaItem], artists: [MediaItem]) = ([], [], [])
 
@@ -10,6 +11,7 @@ struct SearchView: View {
         let q = text
         Task { @MainActor in
             results = library.search(q)
+            if !q.isEmpty { fav.recordSearch(q) }
         }
     }
 
@@ -17,7 +19,11 @@ struct SearchView: View {
         NavigationStack {
             ScrollView {
                 if text.isEmpty {
-                    emptyHint
+                    if fav.searchHistory.isEmpty {
+                        emptyHint
+                    } else {
+                        searchHistorySection
+                    }
                 } else if results.songs.isEmpty && results.albums.isEmpty && results.artists.isEmpty {
                     VStack(spacing: 10) {
                         Image(systemName: "magnifyingglass")
@@ -89,6 +95,47 @@ struct SearchView: View {
                 AlbumDetailView(album: album)
             }
         }
+    }
+
+    private var searchHistorySection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("最近搜索").font(.headline)
+                Spacer()
+                Button(role: .destructive) { fav.clearSearchHistory() } label: {
+                    Label("清空", systemImage: "trash")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+            .padding(.horizontal)
+            LazyVStack(spacing: 0) {
+                ForEach(fav.searchHistory, id: \.self) { term in
+                    Button {
+                        text = term
+                        runSearch()
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "clock.arrow.circlepath")
+                                .font(.system(size: 15))
+                                .foregroundColor(.secondary)
+                            Text(term)
+                                .font(.subheadline)
+                                .lineLimit(1)
+                            Spacer()
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 15))
+                                .foregroundColor(.secondary.opacity(0.4))
+                        }
+                        .padding(.horizontal)
+                        .padding(.vertical, 9)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(.top, 20)
+        .padding(.bottom, 130)
     }
 
     private var emptyHint: some View {

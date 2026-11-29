@@ -1,22 +1,49 @@
 import SwiftUI
 
-/// 专辑详情页：模糊封面头图 + 悬浮操作条 + 曲目列表
+/// 专辑详情页：模糊封面头图 + 悬浮操作条 + 曲目列表（排序/多选/收藏）
 struct AlbumDetailView: View {
     @EnvironmentObject var library: LibraryStore
     @EnvironmentObject var player: PlayerController
     @EnvironmentObject var renderer: MediaRenderer
+    @ObservedObject var fav = FavoritesStore.shared
     let album: MediaItem
 
     @State private var tracks: [MediaItem] = []
     @State private var loading = true
     @State private var art: UIImage?
+    @State private var sortMode: SortMode = .default
+    @State private var multiSelect = false
+    @State private var selection: Set<String> = []
+
+    enum SortMode: String, CaseIterable {
+        case `default` = "默认"
+        case byTitle = "按标题"
+        case byArtist = "按歌手"
+        case byDuration = "按时长"
+    }
+
+    private var sortedTracks: [MediaItem] {
+        switch sortMode {
+        case .default: return tracks
+        case .byTitle: return tracks.sorted { $0.title < $1.title }
+        case .byArtist: return tracks.sorted { ($0.artist ?? "") < ($1.artist ?? "") }
+        case .byDuration:
+            return tracks.sorted { durationSeconds($0) > durationSeconds($1) }
+        }
+    }
+
+    private func durationSeconds(_ m: MediaItem) -> Int {
+        let parts = (m.duration ?? "").split(separator: ":").compactMap { Int($0.prefix(2)) }
+        guard parts.count >= 2 else { return 0 }
+        if parts.count == 3 { return parts[0] * 3600 + parts[1] * 60 + parts[2] }
+        return parts[parts.count - 2] * 60 + parts[parts.count - 1]
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 // 头图区：模糊背景 + 封面 + 标题
                 ZStack(alignment: .bottomLeading) {
-                    // 模糊背景
                     GeometryReader { geo in
                         Group {
                             if let art {
@@ -56,7 +83,7 @@ struct AlbumDetailView: View {
                 // 播放操作条
                 HStack(spacing: 12) {
                     Button {
-                        Task { await player.play(tracks, startIndex: 0) }
+                        Task { await player.play(sortedTracks, startIndex: 0) }
                     } label: {
                         Label("播放", systemImage: "play.fill")
                             .font(.subheadline.bold())
@@ -70,7 +97,7 @@ struct AlbumDetailView: View {
                             .shadow(color: Color.accentColor.opacity(0.35), radius: 10, y: 5)
                     }
                     Button {
-                        Task { await player.play(tracks.shuffled(), startIndex: 0) }
+                        Task { await player.play(sortedTracks.shuffled(), startIndex: 0) }
                     } label: {
                         Image(systemName: "shuffle")
                             .font(.system(size: 16, weight: .semibold))
@@ -78,11 +105,66 @@ struct AlbumDetailView: View {
                             .frame(width: 54, height: 48)
                             .background(Capsule().fill(Color.accentColor.opacity(0.14)))
                     }
-                    if let d = totalDuration {
-                        Text(d)
-                            .font(.caption.monospacedDigit()).foregroundColor(.secondary)
-                            .padding(.trailing, 6)
+                    Button {
+                        fav.toggleFavoriteAlbum(album)
+                    } label: {
+                        Image(systemName: fav.isFavoriteAlbum(album.id) ? "heart.fill" : "heart")
+                            .font(.system(size: 18))
+                            .foregroundColor(fav.isFavoriteAlbum(album.id) ? .red : .accentColor)
+                            .frame(width: 54, height: 48)
+                            .background(Capsule().fill(Color.accentColor.opacity(0.14)))
                     }
+                    if multiSelect, !selection.isEmpty {
+                        Button {
+                            let sel = tracks.filter { selection.contains($0.id) }
+                            Task { await player.play(sel, startIndex: 0) }
+                            selection.removeAll()
+                        } label: {
+                            Image(systemName: "play.circle.fill")
+                                .font(.system(size: 18))
+                                .foregroundColor(.accentColor)
+                                .frame(width: 54, height: 48)
+                                .background(Capsule().fill(Color.accentColor.opacity(0.14)))
+                        }
+                    }
+                    if let d = totalDuration {
+                        Text(d).font(.caption.monospacedDigit()).foregroundColor(.secondary).padding(.trailing, 6)
+                    }
+                }
+                .padding(.horizontal)
+
+                // 排序/多选条
+                HStack(spacing: 8) {
+                    Menu {
+                        ForEach(SortMode.allCases, id: \.self) { m in
+                            Button(m.rawValue) { sortMode = m }
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "arrow.up.arrow.down").font(.system(size: 12))
+                            Text(sortMode.rawValue).font(.caption.weight(.semibold))
+                        }
+                        .foregroundColor(.secondary)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(Capsule().fill(Color(.systemFill).opacity(0.6)))
+                    }
+                    Button {
+                        multiSelect.toggle()
+                        if !multiSelect { selection.removeAll() }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: multiSelect ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 12))
+                            Text("多选").font(.caption.weight(.semibold))
+                        }
+                        .foregroundColor(multiSelect ? .accentColor : .secondary)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(Capsule().fill(Color(.systemFill).opacity(0.6)))
+                    }
+                    if multiSelect {
+                        Text("已选 \(selection.count)").font(.caption).foregroundColor(.accentColor)
+                    }
+                    Spacer()
                 }
                 .padding(.horizontal)
 
@@ -90,8 +172,9 @@ struct AlbumDetailView: View {
                     ProgressView().padding(.top, 30)
                 } else {
                     VStack(spacing: 0) {
-                        ForEach(Array(tracks.enumerated()), id: \.element.id) { idx, track in
-                            SongRow(item: track, index: idx, playlist: tracks, showIndex: true)
+                        ForEach(Array(sortedTracks.enumerated()), id: \.element.id) { idx, track in
+                            SongRow(item: track, index: idx, playlist: sortedTracks, showIndex: true,
+                                    selection: multiSelect ? $selection : nil)
                         }
                     }
                 }
@@ -109,11 +192,7 @@ struct AlbumDetailView: View {
 
     private var totalDuration: String? {
         guard !tracks.isEmpty else { return nil }
-        var total = 0
-        for t in tracks {
-            let parts = (t.duration ?? "").split(separator: ":").compactMap { Int($0.prefix(2)) }
-            if parts.count == 3 { total += parts[0] * 3600 + parts[1] * 60 + parts[2] }
-        }
+        let total = tracks.compactMap { durationSeconds($0) }.reduce(0, +)
         guard total > 0 else { return nil }
         return total >= 3600 ? String(format: "%d小时%02d分", total / 3600, (total % 3600) / 60)
                              : String(format: "%d分钟", total / 60)

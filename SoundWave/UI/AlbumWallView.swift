@@ -42,6 +42,18 @@ struct AlbumWallView: View {
             }
             .background(bgGradient.ignoresSafeArea())
             .refreshable { await library.loadLibrary() }
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Menu {
+                        NavigationLink { FavoritesView() } label: { Label("收藏", systemImage: "heart") }
+                        NavigationLink { HistoryView() } label: { Label("最近播放", systemImage: "clock.arrow.circlepath") }
+                        NavigationLink { PlaylistsView() } label: { Label("歌单", systemImage: "list.bullet.rectangle") }
+                    } label: {
+                        Image(systemName: "line.3.horizontal.decrease.circle")
+                            .font(.system(size: 22))
+                    }
+                }
+            }
         }
     }
 
@@ -261,19 +273,32 @@ struct ArtworkView: View {
 struct SongRow: View {
     @EnvironmentObject var player: PlayerController
     @EnvironmentObject var renderer: MediaRenderer
+    @ObservedObject var fav = FavoritesStore.shared
     let item: MediaItem
     let index: Int
     let playlist: [MediaItem]
     var showIndex: Bool = false
+    /// 多选模式下显示勾选框（nil = 正常单选点击播放）
+    var selection: Binding<Set<String>>? = nil
     @State private var img: UIImage?
 
     private var isCurrent: Bool {
         player.currentIndex < player.queue.count && player.queue[player.currentIndex].id == item.id
     }
+    private var isFav: Bool { fav.favoriteSongIDs.contains(item.id) }
 
     var body: some View {
         HStack(spacing: 12) {
-            if showIndex {
+            if let sel = selection {
+                Button {
+                    if sel.contains(item.id) { sel.remove(item.id) } else { sel.insert(item.id) }
+                } label: {
+                    Image(systemName: sel.contains(item.id) ? "checkmark.circle.fill" : "circle")
+                        .foregroundColor(sel.contains(item.id) ? .accentColor : .secondary)
+                        .frame(width: 26, alignment: .trailing)
+                }
+                .buttonStyle(.plain)
+            } else if showIndex {
                 Text("\(index + 1)")
                     .font(.callout.monospacedDigit())
                     .foregroundColor(isCurrent ? .accentColor : .secondary)
@@ -283,8 +308,13 @@ struct SongRow: View {
                     .frame(width: 36, height: 36)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.title).font(.subheadline.weight(isCurrent ? .bold : .regular))
-                    .foregroundColor(isCurrent ? .accentColor : .primary).lineLimit(1)
+                HStack(spacing: 4) {
+                    Text(item.title).font(.subheadline.weight(isCurrent ? .bold : .regular))
+                        .foregroundColor(isCurrent ? .accentColor : .primary).lineLimit(1)
+                    if isFav {
+                        Image(systemName: "heart.fill").font(.system(size: 11)).foregroundColor(.red).lineLimit(1)
+                    }
+                }
                 if let a = item.artist, !a.isEmpty {
                     Text(a).font(.caption).foregroundColor(.secondary).lineLimit(1)
                 }
@@ -301,22 +331,33 @@ struct SongRow: View {
             } else if let d = item.duration {
                 Text(formatDuration(d)).font(.caption.monospacedDigit()).foregroundColor(.secondary)
             }
-            Menu {
-                Button { Task { await player.play(playlist, startIndex: index) } } label: {
-                    Label("播放", systemImage: "play")
+            if selection == nil {
+                Menu {
+                    Button { Task { await player.play(playlist, startIndex: index) } } label: {
+                        Label("播放", systemImage: "play")
+                    }
+                    Button { Task { await player.insertNext(item) } } label: {
+                        Label("下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward")
+                    }
+                    Button { fav.toggleFavoriteSong(item) } label: {
+                        Label(isFav ? "取消收藏" : "收藏", systemImage: "heart")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(.secondary)
+                        .frame(width: 26, height: 26)
                 }
-                Button { Task { await player.insertNext(item) } } label: {
-                    Label("下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward")
-                }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(.secondary)
-                    .frame(width: 26, height: 26)
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture { Task { await player.play(playlist, startIndex: index) } }
+        .onTapGesture {
+            if let sel = selection {
+                if sel.contains(item.id) { sel.remove(item.id) } else { sel.insert(item.id) }
+            } else {
+                Task { await player.play(playlist, startIndex: index) }
+            }
+        }
         .padding(.horizontal).padding(.vertical, 6)
     }
 

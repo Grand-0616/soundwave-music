@@ -5,6 +5,8 @@ struct SettingsView: View {
     @EnvironmentObject var theme: ThemeManager
     @ObservedObject private var devices = DeviceStore.shared
     @ObservedObject private var appLog = AppLog.shared
+    @ObservedObject private var eq = EQEngine.shared
+    @ObservedObject private var player = PlayerController.shared
     @State private var rendererHost = AppConfig.rendererHost
     @State private var rendererPort = String(AppConfig.rendererPort)
     @State private var nasBase = AppConfig.mediaServerBase
@@ -40,6 +42,14 @@ struct SettingsView: View {
                         Text(String(format: "%.1f×", theme.brightnessBoost)).foregroundColor(.secondary).font(.caption)
                     }
                     Slider(value: $theme.brightnessBoost, in: 0.8...1.4, step: 0.1)
+                }
+
+                Section("播放") {
+                    Picker("均衡器预设", selection: $eq.preset) {
+                        ForEach(EQEngine.Preset.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    LabeledContent("静音", value: player.muted ? "开" : "关")
+                    Toggle("静音", isOn: $player.muted)
                 }
 
                 Section("音箱 (DLNA 渲染器)") {
