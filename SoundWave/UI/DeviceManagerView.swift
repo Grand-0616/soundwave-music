@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 设备管理：自动扫描 + 手动添加（音箱 / 媒体服务器），仿 mconnect 设备选择页
+/// 设备管理：自动扫描 + 手动添加（音箱 / 媒体服务器），支持 DLNA/Navidrome/Emby
 struct DeviceManagerView: View {
     @ObservedObject private var store = DeviceStore.shared
     @State private var addTarget: AddTarget?
@@ -69,7 +69,7 @@ struct DeviceManagerView: View {
     private var serverSection: some View {
         Section {
             ForEach(store.servers) { dev in
-                deviceRow(dev)
+                serverRow(dev)
             }
             .onDelete { indexSet in
                 indexSet.map { store.servers[$0] }.forEach { store.remove($0) }
@@ -82,7 +82,7 @@ struct DeviceManagerView: View {
         } header: {
             Text("媒体服务器（曲库）")
         } footer: {
-            Text("fnos 内置 DLNA 或 gerbera/MinimServer 等；添加后自动读取曲库。")
+            Text("支持 DLNA、Navidrome、Emby；添加后自动读取曲库。Navidrome/Emby 需要用户名和密码。")
         }
     }
 
@@ -109,14 +109,41 @@ struct DeviceManagerView: View {
         }
     }
 
+    private func serverRow(_ dev: UPnPDevice) -> some View {
+        let selected = store.selectedServerID == dev.id
+        let kindName = dev.serverKind?.displayName ?? "DLNA/UPnP"
+        return Button {
+            store.selectedServerID = dev.id
+        } label: {
+            HStack {
+                Image(systemName: "externaldrive.fill")
+                    .foregroundColor(selected ? .accentColor : .secondary)
+                VStack(alignment: .leading) {
+                    Text(dev.name)
+                        .foregroundColor(selected ? .accentColor : .primary)
+                    Text("\(dev.host):\(dev.port) · \(kindName)")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+                Spacer()
+                if selected {
+                    Image(systemName: "checkmark.circle.fill").foregroundColor(.accentColor)
+                }
+            }
+        }
+    }
+
     // MARK: - 手动添加 Sheet
 
     @State private var addHost = ""
     @State private var addPort = ""
+    @State private var addKind: ServerKind = .dlna
+    @State private var addUser = ""
+    @State private var addPass = ""
     @State private var adding = false
 
     private func addSheet(_ target: AddTarget) -> some View {
         let isRenderer = target.kind == .renderer
+        let isServer = !isRenderer
         return NavigationStack {
             Form {
                 Section {
@@ -126,11 +153,28 @@ struct DeviceManagerView: View {
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
                     TextField("端口", text: Binding(
-                        get: { addPort.isEmpty ? (isRenderer ? "49494" : "8200") : addPort },
+                        get: { addPort.isEmpty ? (isRenderer ? "49494" : (addKind == .dlna ? "8200" : (addKind == .navidrome ? "4533" : "8096"))) : addPort },
                         set: { addPort = $0 }))
                         .keyboardType(.numberPad)
+                    if isServer {
+                        Picker("服务器类型", selection: $addKind) {
+                            Text("DLNA/UPnP").tag(ServerKind.dlna)
+                            Text("Navidrome").tag(ServerKind.navidrome)
+                            Text("Emby").tag(ServerKind.emby)
+                        }
+                        if addKind == .navidrome || addKind == .emby {
+                            TextField("用户名", text: $addUser)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            SecureField("密码", text: $addPass)
+                        }
+                    }
                 } footer: {
-                    Text("添加时会连接该地址验证设备信息；连不上会提示，不会再静默保存错误配置。")
+                    Text(isRenderer
+                        ? "添加时会连接该地址验证设备信息；连不上会提示。"
+                        : (addKind == .dlna
+                            ? "DLNA 服务器无需凭据；添加时会探测 UPnP description.xml。"
+                            : "将使用用户名密码连接验证，凭据仅存本机，用于拉取曲库和流地址。"))
                 }
             }
             .navigationTitle(isRenderer ? "添加音箱" : "添加服务器")
@@ -144,11 +188,18 @@ struct DeviceManagerView: View {
                     } else {
                         Button("添加") {
                             let host = addHost.trimmingCharacters(in: .whitespaces)
-                            guard !host.isEmpty, let port = Int(addPort.isEmpty ? (isRenderer ? "49494" : "8200") : addPort), port > 0 else { return }
+                            let defaultPort = isRenderer ? "49494" : (addKind == .dlna ? "8200" : (addKind == .navidrome ? "4533" : "8096"))
+                            guard !host.isEmpty, let port = Int(addPort.isEmpty ? defaultPort : addPort), port > 0 else { return }
+                            if (addKind == .navidrome || addKind == .emby) && addUser.isEmpty {
+                                addError = "\(addKind.displayName) 需要用户名。"
+                                return
+                            }
                             adding = true
                             let kind = target.kind
                             Task {
-                                let ok = await store.addManual(kind: kind, host: host, port: port)
+                                let ok = await store.addManual(kind: kind, host: host, port: port,
+                                                               serverKind: addKind,
+                                                               serverUser: addUser, serverPass: addPass)
                                 adding = false
                                 if ok {
                                     addTarget = nil
@@ -162,6 +213,8 @@ struct DeviceManagerView: View {
             }
         }
         .presentationDetents([.medium])
-        .onDisappear { addHost = ""; addPort = ""; adding = false }
+        .onDisappear {
+            addHost = ""; addPort = ""; addKind = .dlna; addUser = ""; addPass = ""; adding = false
+        }
     }
 }

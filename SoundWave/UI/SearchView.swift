@@ -10,7 +10,7 @@ struct SearchView: View {
     private func runSearch() {
         let q = text
         Task { @MainActor in
-            results = library.search(q)
+            results = await library.search(q)
             if !q.isEmpty { fav.recordSearch(q) }
         }
     }

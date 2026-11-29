@@ -23,6 +23,21 @@ enum AppConfig {
         get { d.string(forKey: "contentDirControlPath") ?? "/upnp/control/ContentDirectory" }
         set { d.set(newValue, forKey: "contentDirControlPath") }
     }
+    /// 服务器类型：dlna / navidrome / emby
+    static var serverKindRaw: String {
+        get { d.string(forKey: "serverKindRaw") ?? "dlna" }
+        set { d.set(newValue, forKey: "serverKindRaw") }
+    }
+    /// 服务器用户名（Navidrome/Emby 需要）
+    static var serverUser: String {
+        get { d.string(forKey: "serverUser") ?? "" }
+        set { d.set(newValue, forKey: "serverUser") }
+    }
+    /// 服务器密码（Navidrome/Emby 需要）
+    static var serverPass: String {
+        get { d.string(forKey: "serverPass") ?? "" }
+        set { d.set(newValue, forKey: "serverPass") }
+    }
     /// 播放输出：音箱 (DLNA) / 手机
     static var outputRaw: String {
         get { d.string(forKey: "outputRaw") ?? "音箱 (DLNA)" }

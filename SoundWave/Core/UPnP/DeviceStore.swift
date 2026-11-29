@@ -15,6 +15,11 @@ struct UPnPDevice: Codable, Identifiable, Equatable {
     var renderingControlPath: String?
     /// 服务器：ContentDirectory controlURL 路径
     var contentDirPath: String?
+    /// 服务器类型：dlna / navidrome / emby（仅 server 有效）
+    var serverKind: ServerKind?
+    /// 服务器凭据（Navidrome/Emby 需要）
+    var serverUser: String?
+    var serverPass: String?
 }
 
 /// 设备仓库：自动发现 + 手动添加 + 选中设备持久化（写回 AppConfig）
@@ -97,6 +102,9 @@ final class DeviceStore: ObservableObject {
         if let s = selectedServer {
             AppConfig.mediaServerBase = "http://\(s.host):\(s.port)"
             AppConfig.contentDirControlPath = s.contentDirPath ?? "/upnp/control/ContentDirectory"
+            AppConfig.serverKindRaw = s.serverKind?.rawValue ?? "dlna"
+            AppConfig.serverUser = s.serverUser ?? ""
+            AppConfig.serverPass = s.serverPass ?? ""
             Task { @MainActor in LibraryStore.shared.handleServerChanged() }
         }
     }
@@ -143,16 +151,32 @@ final class DeviceStore: ObservableObject {
     // MARK: - 手动添加 / 删除
 
     /// 手动添加：尝试多个常见描述路径抓 description.xml；连不上返回 false（不再静默保存）
+    /// 非 DLNA 服务器（Navidrome/Emby）跳过 UPnP 探测，直接按类型添加
     @discardableResult
-    func addManual(kind: UPnPDevice.Kind, host: String, port: Int) async -> Bool {
+    func addManual(kind: UPnPDevice.Kind, host: String, port: Int,
+                   serverKind: ServerKind = .dlna,
+                   serverUser: String = "", serverPass: String = "") async -> Bool {
+        // DLNA 服务器：先尝试 UPnP 探测
         var hit: SSDPScanner.DeviceHit? = nil
-        for path in SSDPScanner.commonDescPaths {
-            var req = URLRequest(url: URL(string: "http://\(host):\(port)\(path)")!)
-            req.timeoutInterval = 4
-            hit = await SSDPScanner.fetchDevice(request: req)
-            if hit != nil { break }
+        if serverKind == .dlna {
+            for path in SSDPScanner.commonDescPaths {
+                var req = URLRequest(url: URL(string: "http://\(host):\(port)\(path)")!)
+                req.timeoutInterval = 4
+                hit = await SSDPScanner.fetchDevice(request: req)
+                if hit != nil { break }
+            }
         }
-        guard var found = hit else { return false }
+        guard var found = hit else {
+            // DLNA 探测失败：仍接受手动添加（可能服务器 UPnP 描述路径不在常见列表）
+            if serverKind != .dlna {
+                found = SSDPScanner.DeviceHit(name: host, host: host, port: port,
+                                              isRenderer: false, isServer: true,
+                                              avTransportPath: nil, renderingControlPath: nil,
+                                              contentDirPath: nil)
+            } else {
+                return false
+            }
+        }
         // 类型不符也接受（手动指定优先）：用户说它是服务器就按服务器
         if kind == .server {
             found = SSDPScanner.DeviceHit(name: found.name, host: found.host, port: found.port,
@@ -160,9 +184,23 @@ final class DeviceStore: ObservableObject {
                                           avTransportPath: nil, renderingControlPath: nil,
                                           contentDirPath: found.contentDirPath)
         }
-        ingest(hits: [found])
-        let id = "\(kind.rawValue):\(host):\(port)"
-        if kind == .renderer { selectedRendererID = id } else { selectedServerID = id }
+        // 构造设备：非 DLNA 服务器设置 serverKind 和凭据
+        let dev = UPnPDevice(name: found.name, host: found.host, port: found.port,
+                             kind: kind,
+                             avTransportPath: kind == .renderer ? found.avTransportPath ?? "/upnp/control/rendertransport1" : nil,
+                             renderingControlPath: kind == .renderer ? found.renderingControlPath ?? "/upnp/control/rendercontrol1" : nil,
+                             contentDirPath: kind == .server ? found.contentDirPath : nil,
+                             serverKind: kind == .server ? serverKind : nil,
+                             serverUser: kind == .server && serverKind != .dlna ? serverUser : nil,
+                             serverPass: kind == .server && serverKind != .dlna ? serverPass : nil)
+        if kind == .server {
+            if !servers.contains(where: { $0.id == dev.id }) { servers.append(dev) }
+            selectedServerID = dev.id
+        } else {
+            if !renderers.contains(where: { $0.id == dev.id }) { renderers.append(dev) }
+            selectedRendererID = dev.id
+        }
+        save()
         return true
     }
 
