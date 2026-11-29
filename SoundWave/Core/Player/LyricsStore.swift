@@ -50,7 +50,7 @@ final class LyricsStore: ObservableObject {
             var times: [Double] = []
             var content = ""
             let ns = NSString(string: line)
-            let re = try? NSRegularExpression(pattern: "\[(\d{1,3}):(\d{1,2})(?:\.(\d{1,3}))?\]([^\[\]]*)")
+            let re = try? NSRegularExpression(pattern: #"\[(\d{1,3}):(\d{1,2})(?:\.(\d{1,3}))?\]([^\[\]]*)"#)
             if let re {
                 let range = NSRange(location: 0, length: ns.length)
                 re.enumerateMatches(in: line, range: range, options: [], result: { m, _, _ in

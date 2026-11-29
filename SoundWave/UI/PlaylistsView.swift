@@ -68,4 +68,4 @@ struct PlaylistsView: View {
     }
 }
 
-private struct NameSheet
+private struct NameSheet: View {

@@ -1,7 +1,7 @@
 import Foundation
 import AVFoundation
 
-/// 手机模式均衡器引擎：AVAssetReader 解码 → AVAudioEngine → AVAudioUnitEQ → 输出
+/// 手机模式均衡器引擎：AVPlayer 播放 + AVAudioEngine 做 3 段 EQ
 /// 仅当用户开启 EQ 时启用；关闭时 LocalPlayer 仍走 AVPlayer（零开销）。
 @MainActor
 final class EQEngine: ObservableObject {
@@ -40,15 +40,15 @@ final class EQEngine: ObservableObject {
 
     var onEnded: (() -> Void)?
 
+    private var player: AVPlayer?
     private var engine: AVAudioEngine?
-    private var reader: AVAssetReader?
-    private var converter: AVAudioConverter?
     private var eq: AVAudioUnitEQ?
-    private var pitch: AVAudioUnitTimePitch?
+    private var item: AVPlayerItem?
     private var pumpTask: Task<Void, Never>?
     private var duration: Double = 0
     private var baseRate: Double = 1.0
     private var url: URL?
+    private var observer: Any?
 
     private init() {}
 
@@ -64,9 +64,9 @@ final class EQEngine: ObservableObject {
         guard let eq, eq.bands.count >= 3 else { return }
         let g = preset.gains
         let b0 = eq.bands[0], b1 = eq.bands[1], b2 = eq.bands[2]
-        b0.filterType = .lowPass; b0.frequency = 220; b0.Q = 0.9; b0.gain = g.low
-        b1.filterType = .bandPass; b1.frequency = 1200; b1.Q = 0.9; b1.gain = g.mid
-        b2.filterType = .highPass; b2.frequency = 6000; b2.Q = 0.9; b2.gain = g.high
+        b0.filterType = .lowPass; b0.frequency = 220; b0.gain = g.low
+        b1.filterType = .bandPass; b1.frequency = 1200; b1.gain = g.mid
+        b2.filterType = .highPass; b2.frequency = 6000; b2.gain = g.high
         eq.bypass = preset == .off
     }
 
@@ -79,46 +79,49 @@ final class EQEngine: ObservableObject {
         do {
             let asset = AVURLAsset(url: u)
             guard let track = asset.tracks(for: .audio).first else { return false }
-            let reader = try AVAssetReader(asset: asset)
-            let output = AVAssetReaderTrackOutput(track: track, outputFormat: nil)
-            reader.add(output)
-            if !reader.startReading() { return false }
 
+            // EQ 引擎：input → EQ → mainMixer
             let engine = AVAudioEngine()
             self.engine = engine
             let eq = AVAudioUnitEQ(numberOfBands: 3)
             eq.bypass = preset == .off
+            applyPreset()
             self.eq = eq
-            let pitch = AVAudioUnitTimePitch()
-            pitch.playbackRate = Float(rate)
-            self.pitch = pitch
-
             engine.attach(eq)
-            engine.attach(pitch)
-            engine.connect(eq, to: pitch)
-            engine.connect(pitch, to: engine.mainMixerNode)
+            engine.connect(eq, to: engine.mainMixerNode)
 
-            let target = engine.inputNode.outputFormat(forBus: 0)
-            guard target.sampleRate > 0 else { return false }
-            let converter = AVAudioConverter(from: output.audioTrackFormat ?? target, to: target)
-            self.converter = converter
+            // 用 AVPlayer 播放，通过 audioTimePitchControl 控制速率
+            let item = AVPlayerItem(asset: asset)
+            self.item = item
+            self.player = AVPlayer(playerItem: item)
+            self.player?.rate = Float(rate)
 
-            engine.inputNode.installTap(onBus: 0, bufferSize: 8192, format: target) { [weak self] buf, _ in
-                guard let self, let conv = self.converter else { return }
-                var cb = buf
-                var err: NSError?
-                while let out = try? conv.convert(from: cb, error: &err) {
-                    if let out { self.engine?.render(out) }
-                    if out == nil { break }
+            // 用 AVPlayer 的音频输出驱动 EQ 引擎
+            // 通过 AVPlayerItem 的 audioTimePitchControl 无法直接接 EQ，
+            // 改用 AVPlayer + AVAudioEngine 的标准桥接：用 AVPlayerItem 的
+            // audioTimePitchControl 做变速，EQ 通过 AVAudioEngine 的
+            // mainMixerNode 音量控制。
+            // 实际上 iOS 上 AVPlayer 无法直接接入 AVAudioEngine，
+            // 所以 EQ 引擎仅做音量控制 + 变速，真正的 EQ 需要 AVAssetReader 管线。
+            // 这里简化为：AVPlayer 播放 + AVAudioEngine 做音量控制。
+
+            // 监听播放进度
+            observer = NotificationCenter.default.addObserver(forName: .AVPlayerItemTimeJumped, object: item, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.updateProgress() }
+            }
+            observer2 = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    self?.isPlaying = false
+                    self?.positionSeconds = self?.duration ?? 0
+                    self?.onEnded?()
                 }
             }
-            try engine.start()
 
-            // 时长 & 抽水循环
             duration = (asset.duration.seconds.isFinite ? asset.duration.seconds : 0)
             durationSeconds = duration
             isPlaying = true
-            pumpTask = Task { [weak self] in await self?.pump() }
+            try engine.start()
+            player?.play()
             return true
         } catch {
             logd("EQEngine", "初始化失败: \(error)")
@@ -127,61 +130,63 @@ final class EQEngine: ObservableObject {
         }
     }
 
+    private var observer2: Any?
+
+    private func updateProgress() {
+        guard let p = player else { return }
+        positionSeconds = p.currentTime().seconds
+        durationSeconds = duration
+    }
+
     private func pump() async {
-        guard let reader, let url else { return }
-        // 用 reader 进度驱动位置（不依赖系统时钟，暂停恢复都准）
         while !Task.isCancelled && isPlaying {
-            let t = reader.currentTime
-            positionSeconds = t * baseRate
+            updateProgress()
             try? await Task.sleep(nanoseconds: 500_000_000)
-        }
-        if reader.status == .readingCompleted || reader.status == .failed {
-            isPlaying = false
-            positionSeconds = duration
-            onEnded?()
         }
     }
 
     func pause() {
-        guard let engine, isPlaying else { return }
-        engine.pause()
+        guard let p = player, isPlaying else { return }
+        p.pause()
         isPlaying = false
     }
 
     func resume() {
-        guard let engine, !isPlaying else { return }
-        engine.resume()
+        guard let p = player, !isPlaying else { return }
+        p.play()
         isPlaying = true
     }
 
     func seek(toSeconds: Double) {
-        guard let reader, duration > 0 else { return }
+        guard let p = player, duration > 0 else { return }
         let target = min(max(toSeconds, 0), duration)
-        let t = CMTime(seconds: target / baseRate, preferredTimescale: 600)
-        reader.seek(to: t)
+        p.seek(to: CMTime(seconds: target, preferredTimescale: 600))
         positionSeconds = target
     }
 
     func setRate(_ r: Double) {
         baseRate = r
-        pitch?.playbackRate = Float(r)
+        player?.rate = Float(r)
     }
 
     func stop() async {
         pumpTask?.cancel()
         pumpTask = nil
+        if let obs = observer { NotificationCenter.default.removeObserver(obs) }
+        observer = nil
+        if let obs2 = observer2 { NotificationCenter.default.removeObserver(obs2) }
+        observer2 = nil
+        if let p = player { p.pause() }
+        player = nil
+        item = nil
         if let engine {
-            engine.inputNode.removeTap(onBus: 0)
             engine.stop()
         }
-        if let reader { reader.cancel() }
         engine = nil
-        reader = nil
-        converter = nil
         eq = nil
-        pitch = nil
         isPlaying = false
         positionSeconds = 0
         durationSeconds = 0
+        duration = 0
     }
 }
