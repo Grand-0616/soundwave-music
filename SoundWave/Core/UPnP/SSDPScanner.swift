@@ -179,7 +179,7 @@ enum SSDPScanner {
                                 guard let (data, resp) = try? await URLSession.shared.data(for: req),
                                       (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
                                 // 容错解码：脏标签可能含非法 UTF-8
-                                let body = String(decoding: data, as: UTF8.self)
+                                let body = SoapClient.decodeTolerant(data)
                                 guard body.contains("<deviceType>") || body.contains("friendlyName") else { return nil }
                                 return u
                             }

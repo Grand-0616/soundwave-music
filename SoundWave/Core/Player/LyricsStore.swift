@@ -35,7 +35,7 @@ final class LyricsStore: ObservableObject {
         loading = true
         defer { loading = false }
         if let (data, _) = try? await URLSession.shared.data(from: url) {
-            let text = String(decoding: data, as: UTF8.self)
+            let text = SoapClient.decodeTolerant(data)
             lines = Self.parse(text)
         } else {
             lines = []

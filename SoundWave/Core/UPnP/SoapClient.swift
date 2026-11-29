@@ -5,6 +5,16 @@ final class SoapClient {
     let baseURL: URL
     let session: URLSession = .shared
 
+    /// 容错解码：先按 UTF-8 解，再按 GBK 解，取替换字符更少的结果。
+    /// 解决 NAS 上 GBK 编码的脏 ID3 标签被 MiniDLNA 原样吐出导致的乱码。
+    static func decodeTolerant(_ data: Data) -> String {
+        let utf8 = String(decoding: data, as: UTF8.self)
+        let gbk = NSString(data: data, encoding: NSStringEncodingGBK) as? String ?? utf8
+        let utf8Bad = utf8.filter { $0 == "\u{FFFD}" }.count
+        let gbkBad = gbk.filter { $0 == "\u{FFFD}" }.count
+        return gbkBad < utf8Bad ? gbk : utf8
+    }
+
     init(baseURL: URL) { self.baseURL = baseURL }
 
     /// 发送一条 UPnP 控制指令并返回完整响应 body。
@@ -33,10 +43,10 @@ final class SoapClient {
         req.timeoutInterval = 15
         let (data, resp) = try await session.data(for: req)
         guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw UPnPError.soapFault(String(decoding: data, as: UTF8.self))
+            throw UPnPError.soapFault(SoapClient.decodeTolerant(data))
         }
         // 容错解码：GBK 脏标签会产生非法 UTF-8 字节，String(data:.utf8) 会整体失败
-        return String(decoding: data, as: UTF8.self)
+        return SoapClient.decodeTolerant(data)
     }
 
     /// GET 一个 URL（拉 description.xml 等）
@@ -47,7 +57,7 @@ final class SoapClient {
         guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
             throw UPnPError.httpError
         }
-        return String(decoding: data, as: UTF8.self)
+        return SoapClient.decodeTolerant(data)
     }
 
     private func escape(_ s: String) -> String {
