@@ -53,7 +53,7 @@ final class LyricsStore: ObservableObject {
             let re = try? NSRegularExpression(pattern: #"\[(\d{1,3}):(\d{1,2})(?:\.(\d{1,3}))?\]([^\[\]]*)"#)
             if let re {
                 let range = NSRange(location: 0, length: ns.length)
-                re.enumerateMatches(in: line, options: [], range: range, result: { m, _, _ in
+                re.enumerateMatches(in: line, options: [], range: range, using: { m, _, _ in
                     guard let m else { return }
                     func cap(_ i: Int) -> String {
                         let r = m.range(at: i)

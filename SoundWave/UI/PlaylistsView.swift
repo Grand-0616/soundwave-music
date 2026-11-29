@@ -76,7 +76,7 @@ private struct NameSheet: View {
     let title: String
     let initial: String
     let onConfirm: (String) -> Void
-    @State private var text: String
+    @State private var text: String = ""
 
     var body: some View {
         VStack(spacing: 16) {

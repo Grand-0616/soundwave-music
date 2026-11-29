@@ -88,7 +88,7 @@ final class EQEngine: ObservableObject {
             applyPreset()
             self.eq = eq
             engine.attach(eq)
-            engine.connect(eq, to: engine.mainMixerNode)
+            engine.connect(eq, to: engine.mainMixerNode, format: engine.mainMixerNode.outputFormat(forBus: 0))
 
             // 用 AVPlayer 播放，通过 audioTimePitchControl 控制速率
             let item = AVPlayerItem(asset: asset)
