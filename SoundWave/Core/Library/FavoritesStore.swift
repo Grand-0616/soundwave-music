@@ -45,14 +45,14 @@ final class FavoritesStore: ObservableObject {
 
     // MARK: - 收藏歌曲
 
-    var isFavoriteSong: (MediaItem) -> Bool { { ids.contains($0.id) } }
+    var isFavoriteSong: (MediaItem) -> Bool { { self.ids.contains($0.id) } }
     private var ids: [String] { favoriteSongIDs }
 
     func toggleFavoriteSong(_ item: MediaItem) {
         if favoriteSongIDs.contains(item.id) {
             favoriteSongIDs.removeAll { $0 == item.id }
         } else {
-            favoriteSongIDs.insert(0, at: 0)
+            favoriteSongIDs.insert(item.id, at: 0)
         }
         commit()
     }
@@ -67,7 +67,7 @@ final class FavoritesStore: ObservableObject {
         if favoriteAlbumIDs.contains(item.id) {
             favoriteAlbumIDs.removeAll { $0 == item.id }
         } else {
-            favoriteAlbumIDs.insert(0, at: 0)
+            favoriteAlbumIDs.insert(item.id, at: 0)
         }
         commit()
     }
@@ -80,7 +80,7 @@ final class FavoritesStore: ObservableObject {
 
     func recordHistory(_ item: MediaItem) {
         history.removeAll { $0.id == item.id }
-        history.insert(0, at: 0)
+        history.insert(item, at: 0)
         if history.count > 500 { history.removeLast(history.count - 500) }
         commit()
     }
@@ -90,7 +90,7 @@ final class FavoritesStore: ObservableObject {
 
     func createPlaylist(name: String) -> Playlist {
         let p = Playlist(id: "pl.\(UUID().uuidString)", name: name, itemIDs: [])
-        playlists.insert(0, at: 0)
+        playlists.insert(p, at: 0)
         commit()
         return p
     }
@@ -128,7 +128,7 @@ final class FavoritesStore: ObservableObject {
         let q = q.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
         searchHistory.removeAll { $0.lowercased() == q.lowercased() }
-        searchHistory.insert(0, at: 0)
+        searchHistory.insert(q, at: 0)
         if searchHistory.count > 30 { searchHistory.removeLast(searchHistory.count - 30) }
         commit()
     }

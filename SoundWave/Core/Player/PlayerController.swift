@@ -226,7 +226,7 @@ final class PlayerController: ObservableObject {
     }
 
     func toggleRepeat() {
-        repeatMode = ([\.off, .all, .one] as [RepeatMode])[([\.off, .all, .one] as [RepeatMode]).firstIndex(of: repeatMode)! + 1 % 3]
+        repeatMode = [RepeatMode.off, .all, .one][[RepeatMode.off, .all, .one].firstIndex(of: repeatMode)! + 1 % 3]
     }
 
     func toggleShuffle() {

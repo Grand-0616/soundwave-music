@@ -36,7 +36,7 @@ final class LyricsStore: ObservableObject {
         defer { loading = false }
         if let (data, _) = try? await URLSession.shared.data(from: url) {
             let text = String(decoding: data, as: UTF8.self)
-            lines = parse(text)
+            lines = Self.parse(text)
         } else {
             lines = []
         }
@@ -50,17 +50,20 @@ final class LyricsStore: ObservableObject {
             var times: [Double] = []
             var content = ""
             let ns = NSString(string: line)
-            let re = try? NSRegularExpression(pattern: "\\[(\\d{1,3}):(\\d{1,2})(?:\\.(\\d{1,3}))?\\]([^\\[\\]]*)")
+            let re = try? NSRegularExpression(pattern: "\[(\d{1,3}):(\d{1,2})(?:\.(\d{1,3}))?\]([^\[\]]*)")
             if let re {
-                let range = NSRange(0, ns.length)
-                re.enumerateMatches(in: ns, range: range, options: [], result: { m, _, _ in
+                let range = NSRange(location: 0, length: ns.length)
+                re.enumerateMatches(in: line, range: range, options: [], result: { m, _, _ in
                     guard let m else { return }
-                    let h = m[1].intValue
-                    let mi = m[2].intValue
-                    let s = m[3].doubleValue
-                    times.append(Double(h) * 3600 + Double(mi) * 60 + s)
-                    let r = m.range(4)
-                    if r.location != NSNotFound { content += ns.substring(with: r) }
+                    func cap(_ i: Int) -> String {
+                        let r = m.range(at: i)
+                        return r.location == NSNotFound ? "" : ns.substring(with: r)
+                    }
+                    let h = Int(cap(1)) ?? 0
+                    let mi = Int(cap(2)) ?? 0
+                    let sec = Double(cap(3)) ?? 0
+                    times.append(Double(h) * 3600 + Double(mi) * 60 + sec)
+                    content += cap(4)
                 })
             } else {
                 content = line

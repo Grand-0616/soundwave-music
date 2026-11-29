@@ -291,10 +291,10 @@ struct SongRow: View {
         HStack(spacing: 12) {
             if let sel = selection {
                 Button {
-                    if sel.contains(item.id) { sel.remove(item.id) } else { sel.insert(item.id) }
+                    if sel.wrappedValue.contains(item.id) { sel.wrappedValue.remove(item.id) } else { sel.wrappedValue.insert(item.id) }
                 } label: {
-                    Image(systemName: sel.contains(item.id) ? "checkmark.circle.fill" : "circle")
-                        .foregroundColor(sel.contains(item.id) ? .accentColor : .secondary)
+                    Image(systemName: sel.wrappedValue.contains(item.id) ? "checkmark.circle.fill" : "circle")
+                        .foregroundColor(sel.wrappedValue.contains(item.id) ? .accentColor : .secondary)
                         .frame(width: 26, alignment: .trailing)
                 }
                 .buttonStyle(.plain)
@@ -353,7 +353,7 @@ struct SongRow: View {
         .contentShape(Rectangle())
         .onTapGesture {
             if let sel = selection {
-                if sel.contains(item.id) { sel.remove(item.id) } else { sel.insert(item.id) }
+                if sel.wrappedValue.contains(item.id) { sel.wrappedValue.remove(item.id) } else { sel.wrappedValue.insert(item.id) }
             } else {
                 Task { await player.play(playlist, startIndex: index) }
             }

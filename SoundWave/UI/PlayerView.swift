@@ -261,7 +261,7 @@ struct PlayerView: View {
             if let img = player.currentArtwork?.image(at: CGSize(width: 600, height: 600)) { art = img }
         }
         .task(id: player.currentItem?.id) {
-            await lyrics.load(for: player.currentItem ?? MediaItem(id: "", title: "", isContainer: false))
+            await lyrics.load(for: player.currentItem ?? MediaItem(id: "", title: "", isContainer: false, resURL: nil, albumArtURI: nil, artist: nil, album: nil, duration: nil))
         }
         .task {
             await renderer.refreshOnce()

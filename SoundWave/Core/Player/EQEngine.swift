@@ -12,13 +12,15 @@ final class EQEngine: ObservableObject {
     @Published private(set) var isPlaying: Bool = false
 
     /// EQ 预设：3 段（低/中/高）增益 dB
-    enum Preset: String, CaseIterable {
+    enum Preset: String, CaseIterable, Identifiable {
         case off = "关闭"
         case pop = "流行"
         case rock = "摇滚"
         case jazz = "爵士"
         case classical = "古典"
         case electronic = "电子"
+
+        var id: String { rawValue }
 
         var gains: (low: Float, mid: Float, high: Float) {
             switch self {
@@ -59,11 +61,12 @@ final class EQEngine: ObservableObject {
     }
 
     func applyPreset() {
-        guard let eq else { return }
+        guard let eq, eq.bands.count >= 3 else { return }
         let g = preset.gains
-        if let band0 = eq.bands[0] { band0.filterType = .lowpass; band0.frequency = 220; band0.Q = 0.9; band0.gain = g.low }
-        if let band1 = eq.bands[1] { band1.filterType = .bandpass; band1.frequency = 1200; band1.Q = 0.9; band1.gain = g.mid }
-        if let band2 = eq.bands[2] { band2.filterType = .highpass; band2.frequency = 6000; band2.Q = 0.9; band2.gain = g.high }
+        let b0 = eq.bands[0], b1 = eq.bands[1], b2 = eq.bands[2]
+        b0.filterType = .lowPass; b0.frequency = 220; b0.Q = 0.9; b0.gain = g.low
+        b1.filterType = .bandPass; b1.frequency = 1200; b1.Q = 0.9; b1.gain = g.mid
+        b2.filterType = .highPass; b2.frequency = 6000; b2.Q = 0.9; b2.gain = g.high
         eq.bypass = preset == .off
     }
 

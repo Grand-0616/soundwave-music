@@ -12,28 +12,7 @@ struct PlaylistsView: View {
         NavigationStack {
             List {
                 ForEach(fav.playlists) { pl in
-                    DisclosureGroup(isExpanded: editing?.id == pl.id) {
-                        if fav.itemsOf(pl, in: library.allSongs).isEmpty {
-                            Text("暂无歌曲").font(.caption).foregroundColor(.secondary).padding(.vertical, 4)
-                        } else {
-                            ForEach(Array(fav.itemsOf(pl, in: library.allSongs).enumerated()), id: \.element.id) { idx, item in
-                                SongRow(item: item, index: idx, playlist: fav.itemsOf(pl, in: library.allSongs), showIndex: true)
-                                    .swipeActions {
-                                        Button(role: .destructive) { fav.removeFromPlaylist(pl, itemID: item.id) } label: { Label("移除", systemImage: "minus.circle") }
-                                    }
-                            }
-                        }
-                    } header: {
-                        HStack {
-                            Text(pl.name)
-                            Spacer()
-                            Text("\(pl.itemIDs.count) 首").font(.caption).foregroundColor(.secondary)
-                        }
-                    }
-                    .swipeActions {
-                        Button { editing = pl } label: { Label("重命名", systemImage: "pencil") }
-                        Button(role: .destructive) { fav.deletePlaylist(pl) } label: { Label("删除", systemImage: "trash") }
-                    }
+                    playlistRow(pl)
                 }
                 if fav.playlists.isEmpty {
                     Text("还没有歌单").font(.subheadline).foregroundColor(.secondary)
@@ -61,28 +40,32 @@ struct PlaylistsView: View {
             }
         }
     }
-}
 
-private struct NameSheet: View {
-    let title: String
-    let initial: String
-    let onConfirm: (String) -> Void
-    @State private var text: String
-
-    var body: some View {
-        VStack(spacing: 16) {
-            Text(title).font(.headline)
-            TextField("歌单名称", text: $text)
-                .textFieldStyle(.roundedBorder)
-                .padding()
-                .onAppear { text = initial }
+    private func playlistRow(_ pl: FavoritesStore.Playlist) -> some View {
+        let songs = fav.itemsOf(pl, in: library.allSongs)
+        return DisclosureGroup(isExpanded: editing?.id == pl.id) {
+            if songs.isEmpty {
+                Text("暂无歌曲").font(.caption).foregroundColor(.secondary).padding(.vertical, 4)
+            } else {
+                ForEach(Array(songs.enumerated()), id: \.element.id) { idx, item in
+                    SongRow(item: item, index: idx, playlist: songs, showIndex: true)
+                        .swipeActions {
+                            Button(role: .destructive) { fav.removeFromPlaylist(pl, itemID: item.id) } label: { Label("移除", systemImage: "minus.circle") }
+                        }
+                }
+            }
+        } header: {
             HStack {
+                Text(pl.name)
                 Spacer()
-                Button("取消") {}
-                Button("确定") { onConfirm(text.trimmingCharacters(in: .whitespacesAndNewlines)) }
-                    .fontWeight(.semibold)
+                Text("\(pl.itemIDs.count) 首").font(.caption).foregroundColor(.secondary)
             }
         }
-        .padding(20)
+        .swipeActions {
+            Button { editing = pl } label: { Label("重命名", systemImage: "pencil") }
+            Button(role: .destructive) { fav.deletePlaylist(pl) } label: { Label("删除", systemImage: "trash") }
+        }
     }
 }
+
+private struct NameSheet

@@ -41,9 +41,7 @@ final class LocalPlayer: ObservableObject {
         let p = AVPlayer(url: u)
         player = p
         p.volume = muted ? 0 : 1
-        if let item = p.currentItem {
-            item.audioTimePitchControl?.rate = Float(rate)
-        }
+        p.rate = Float(rate)
         isPlaying = true
 
         timeObserver = p.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] t in
@@ -98,7 +96,7 @@ final class LocalPlayer: ObservableObject {
 
     func setRate(_ r: Double) {
         if EQEngine.shared.isActive { EQEngine.shared.setRate(r); return }
-        player?.currentItem?.audioTimePitchControl?.rate = Float(r)
+        player?.rate = Float(r)
     }
 
     func toggleMute() {
