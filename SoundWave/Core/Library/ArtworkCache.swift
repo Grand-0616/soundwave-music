@@ -1,6 +1,8 @@
 import Foundation
 import UIKit
 import CoreGraphics
+import CoreFoundation
+import ImageIO
 import UniformTypeIdentifiers
 
 /// 封面缓存：内存 NSCache + 磁盘缓存（Caches/soundwave-art），带降采样
