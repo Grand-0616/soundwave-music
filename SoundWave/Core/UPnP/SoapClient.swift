@@ -9,7 +9,7 @@ final class SoapClient {
     /// 解决 NAS 上 GBK 编码的脏 ID3 标签被 MiniDLNA 原样吐出导致的乱码。
     static func decodeTolerant(_ data: Data) -> String {
         let utf8 = String(decoding: data, as: UTF8.self)
-        let gbk = NSString(data: data, encoding: NSStringEncodingGBK) as? String ?? utf8
+        let gbk = NSString(data: data, encoding: 0x080401B6) as? String ?? utf8
         let utf8Bad = utf8.filter { $0 == "\u{FFFD}" }.count
         let gbkBad = gbk.filter { $0 == "\u{FFFD}" }.count
         return gbkBad < utf8Bad ? gbk : utf8
