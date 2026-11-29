@@ -187,7 +187,7 @@ final class EmbyAdapter: MusicServerAdapter {
     private func formatDuration(_ sec: Int) -> String {
         let m = sec / 60
         let s = sec % 60
-        return "\(m):\(s.formatted(.twoDigits))"
+        return "\(m):\(String(format: "%02d", s))"
     }
 
     private func mapSong(_ dict: [String: Any]) -> MediaItem {

@@ -174,7 +174,7 @@ final class DeviceStore: ObservableObject {
                                                 avTransportPath: nil, renderingControlPath: nil,
                                                 contentDirPath: nil)
         }
-        guard let found = hit ?? fallbackHit else {
+        guard var found = hit ?? fallbackHit else {
             return false
         }
         // 类型不符也接受（手动指定优先）：用户说它是服务器就按服务器
