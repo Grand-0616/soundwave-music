@@ -78,7 +78,7 @@ final class EQEngine: ObservableObject {
         baseRate = rate
         do {
             let asset = AVURLAsset(url: u)
-            guard let track = asset.tracks(for: .audio).first else { return false }
+            guard let track = asset.tracks(withMediaType: .audio).first else { return false }
 
             // EQ 引擎：input → EQ → mainMixer
             let engine = AVAudioEngine()

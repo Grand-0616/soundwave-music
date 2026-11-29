@@ -43,7 +43,11 @@ struct PlaylistsView: View {
 
     private func playlistRow(_ pl: FavoritesStore.Playlist) -> some View {
         let songs = fav.itemsOf(pl, in: library.allSongs)
-        return DisclosureGroup(isExpanded: editing?.id == pl.id) {
+        let expanded = Binding<Bool>(
+            get: { editing?.id == pl.id },
+            set: { if !$0 { editing = nil } }
+        )
+        return DisclosureGroup(isExpanded: expanded) {
             if songs.isEmpty {
                 Text("暂无歌曲").font(.caption).foregroundColor(.secondary).padding(.vertical, 4)
             } else {
@@ -54,7 +58,7 @@ struct PlaylistsView: View {
                         }
                 }
             }
-        } header: {
+        } label: {
             HStack {
                 Text(pl.name)
                 Spacer()
@@ -69,3 +73,25 @@ struct PlaylistsView: View {
 }
 
 private struct NameSheet: View {
+    let title: String
+    let initial: String
+    let onConfirm: (String) -> Void
+    @State private var text: String
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text(title).font(.headline)
+            TextField("歌单名称", text: $text)
+                .textFieldStyle(.roundedBorder)
+                .padding()
+                .onAppear { text = initial }
+            HStack {
+                Spacer()
+                Button("取消") {}
+                Button("确定") { onConfirm(text.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                    .fontWeight(.semibold)
+            }
+        }
+        .padding(20)
+    }
+}

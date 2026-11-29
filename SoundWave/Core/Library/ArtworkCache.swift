@@ -14,66 +14,47 @@ enum ArtworkCache {
         return d
     }()
 
-    private static let mem: NSCache<NSString, UIImage> = {
-        let c = NSCache<NSString, UIImage>()
+    private static let mem: NSCache<NSURL, UIImage> = {
+        let c = NSCache<NSURL, UIImage>()
         c.countLimit = 120
+        c.totalCostLimit = 48 * 1024 * 1024
         return c
     }()
 
-    static func image(for urlString: String, maxSize: CGFloat = 300) async -> UIImage? {
-        let key = key(urlString, maxSize)
-        if let img = mem.object(forKey: key as NSString) { return img }
-        guard let disk = diskPath(key), let data = FileManager.default.contents(atPath: disk.path) else {
-            return await loadRemote(urlString, maxSize: maxSize)
+    static func image(for urlString: String, maxSize: CGFloat = 400) async -> UIImage? {
+        let key = "\(urlString)_\(Int(maxSize))"
+        if let cached = mem.object(forKey: NSURL(string: key)! as NSURL) {
+            return cached
         }
-        if let img = UIImage(data: data) {
-            mem.setObject(img, forKey: key as NSString)
+        let disk = diskPath(key)
+        if let data = try? Data(contentsOf: disk), let img = UIImage(data: data) {
+            mem.setObject(img, forKey: NSURL(string: key)! as NSURL)
             return img
         }
-        return await loadRemote(urlString, maxSize: maxSize)
-    }
-
-    private static func loadRemote(_ urlString: String, maxSize: CGFloat) async -> UIImage? {
-        guard let url = URL(string: urlString) else { return nil }
-        guard let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
-        let img = downsample(data, maxSize: maxSize)
-        if let img {
-            let key = key(urlString, maxSize)
-            mem.setObject(img, forKey: key as NSString)
-            if let disk = diskPath(key), let d = img.jpegData(compressionQuality: 0.85) {
-                try? d.write(to: disk)
-            }
+        guard let data = try? Data(contentsOf: URL(string: urlString)!),
+              let img = downsample(data, maxSize: maxSize) else { return nil }
+        if let jpeg = img.jpegData(compressionQuality: 0.85) {
+            try? jpeg.write(to: disk)
         }
+        mem.setObject(img, forKey: NSURL(string: key)! as NSURL)
         return img
     }
 
-    private static func key(_ url: String, _ size: CGFloat) -> String {
-        url + "@\(Int(size))"
-    }
-
-    private static func diskPath(_ key: String) -> URL? {
+    private static func diskPath(_ key: String) -> URL {
         let safe = key.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "x"
         return dir.appendingPathComponent(safe + ".jpg")
     }
 
+    /// 用 UIGraphicsImageRenderer 降采样，避开 CG 底层 C 函数
     private static func downsample(_ data: Data, maxSize: CGFloat) -> UIImage? {
-        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return UIImage(data: data) }
-        let w = CGImageSourceGetWidth(src)
-        let h = CGImageSourceGetHeight(src)
-        let scale = min(maxSize / max(CGFloat(w), 1), maxSize / max(CGFloat(h), 1))
-        let s = min(CGFloat(w) * scale, CGFloat(h) * scale)
-        let rect = CGRect(x: 0, y: 0, width: s, height: s)
-        guard let dest = CGImageDestinationCreateWithData(CFMutableDataCreateWithCapacity(0), UTType.jpeg.identifier as CFString, 1, nil) else {
-            return UIImage(data: data)
+        guard let src = UIImage(data: data) else { return nil }
+        let scale = min(maxSize / max(src.size.width, 1), maxSize / max(src.size.height, 1))
+        let target = CGSize(width: src.size.width * scale, height: src.size.height * scale)
+        guard target.width > 0, target.height > 0 else { return src }
+        let renderer = UIGraphicsImageRenderer(size: target)
+        return renderer.image { ctx in
+            ctx.cgContext.interpolationQuality = .high
+            src.draw(in: CGRect(origin: .zero, size: target))
         }
-        let opts: [String: Any] = [kCGImageSourceCreateOptionsFromData as String: data]
-        let thumb = CGImageSourceCreateThumbnailFromImage(src, rect, opts, nil)
-            ?? CGImageSourceCreateImageAtIndex(src, 0, nil)!
-        CGImageDestinationAddImage(dest, thumb, nil)
-        CGImageDestinationFinalize(dest)
-        if let out = CGImageDestinationGetData(dest) as Data? {
-            return UIImage(data: out)
-        }
-        return UIImage(data: data)
     }
 }
