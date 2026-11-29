@@ -42,6 +42,7 @@ protocol MusicServerAdapter: AnyObject {
 }
 
 /// 根据 AppConfig 创建当前适配器
+@MainActor
 enum MusicServerAdapterFactory {
     static func make(kind: ServerKind, baseURL: String, user: String = "", pass: String = "") -> MusicServerAdapter? {
         switch kind {

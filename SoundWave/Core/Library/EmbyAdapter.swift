@@ -184,12 +184,19 @@ final class EmbyAdapter: MusicServerAdapter {
                          albumArtURI: coverURL, artist: artist, album: nil, duration: nil)
     }
 
+    private func formatDuration(_ sec: Int) -> String {
+        let m = sec / 60
+        let s = sec % 60
+        return "\(m):\(s.formatted(.twoDigits))"
+    }
+
     private func mapSong(_ dict: [String: Any]) -> MediaItem {
         let id = dict["Id"] as? String ?? ""
         let title = dict["Name"] as? String ?? ""
         let artist = dict["Artist"] as? String ?? ""
         let album = dict["Album"] as? String ?? ""
-        let duration = (dict["RunTimeTicks"] as? Int64).map { Int($0 / 10_000_000) }
+        let durationSec = (dict["RunTimeTicks"] as? Int64).map { Int($0 / 10_000_000) }
+        let duration = durationSec.map { formatDuration($0) }
         let coverID = dict["Id"] as? String ?? ""
         let coverURL = "\(baseURL)/Items/\(coverID)/Images/Primary"
         let streamURL = "\(baseURL)/Audio/\(id)/stream?Static=true"

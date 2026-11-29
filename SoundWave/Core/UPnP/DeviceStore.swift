@@ -166,16 +166,16 @@ final class DeviceStore: ObservableObject {
                 if hit != nil { break }
             }
         }
-        guard var found = hit else {
-            // DLNA 探测失败：仍接受手动添加（可能服务器 UPnP 描述路径不在常见列表）
-            if serverKind != .dlna {
-                found = SSDPScanner.DeviceHit(name: host, host: host, port: port,
-                                              isRenderer: false, isServer: true,
-                                              avTransportPath: nil, renderingControlPath: nil,
-                                              contentDirPath: nil)
-            } else {
-                return false
-            }
+        // DLNA 探测失败时：非 DLNA 类型直接构造 fallback，DLNA 返回 false
+        var fallbackHit: SSDPScanner.DeviceHit?
+        if serverKind != .dlna {
+            fallbackHit = SSDPScanner.DeviceHit(name: host, host: host, port: port,
+                                                isRenderer: false, isServer: true,
+                                                avTransportPath: nil, renderingControlPath: nil,
+                                                contentDirPath: nil)
+        }
+        guard let found = hit ?? fallbackHit else {
+            return false
         }
         // 类型不符也接受（手动指定优先）：用户说它是服务器就按服务器
         if kind == .server {

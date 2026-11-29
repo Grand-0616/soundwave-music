@@ -186,12 +186,19 @@ final class NavidromeAdapter: MusicServerAdapter {
                          albumArtURI: coverURL, artist: artist, album: nil, duration: nil)
     }
 
+    private func formatDuration(_ sec: Int) -> String {
+        let m = sec / 60
+        let s = sec % 60
+        return "\(m):\(s.formatted(.twoDigits))"
+    }
+
     private func mapSong(_ dict: [String: Any]) -> MediaItem {
         let id = dict["id"] as? String ?? ""
         let title = dict["title"] as? String ?? ""
         let artist = dict["artist"] as? String ?? ""
         let album = dict["album"] as? String ?? ""
-        let duration = dict["duration"] as? Int
+        let durationSec = dict["duration"] as? Int
+        let duration = durationSec.map { formatDuration($0) }
         let coverID = dict["coverArt"] as? String ?? ""
         var coverURL: String?
         if !coverID.isEmpty {

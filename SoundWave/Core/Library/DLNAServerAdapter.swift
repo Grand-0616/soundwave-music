@@ -20,14 +20,14 @@ final class DLNAServerAdapter: MusicServerAdapter {
 
         // 1) Browse 根
         let root = await browsePage(objectID: "0", silent: true)
-        let rootContainers = root.filter(\.isContainer)
+        let rootContainers = root.filter { $0.isContainer }
         logd("DLNA", "根: \(root.count) 项, 容器=\(rootContainers.map(\.title))")
 
         // 2) 找音乐根
         var scope: [MediaItem]
         if let music = rootContainers.first(where: { $0.title.lowercased() == "music" || $0.title.contains("音乐") || $0.title.lowercased().contains("audio") }) {
             logd("DLNA", "找到音乐根: \(music.title) id=\(music.id)")
-            scope = await browsePage(objectID: music.id, silent: true).filter(\.isContainer)
+            scope = await browsePage(objectID: music.id, silent: true).filter { $0.isContainer }
             logd("DLNA", "音乐根下容器: \(scope.map(\.title))")
         } else {
             logd("DLNA", "⚠️ 根下无音乐容器，用根容器")
@@ -35,13 +35,13 @@ final class DLNAServerAdapter: MusicServerAdapter {
         }
 
         // 3) 取分类容器
-        let match = { (c: MediaItem, keys: [String]) -> Bool in
+        let match: (MediaItem, [String]) -> Bool = { (c, keys) in
             let t = c.title.lowercased()
             return keys.contains { t.contains($0) || c.title.contains($0) }
         }
-        let albumDir = scope.first(where: { match($0, keys: ["album", "专辑"]) && !match($0, keys: ["all"]) })
-        let artistDir = scope.first(where: { match($0, keys: ["artist", "艺术家", "歌手"]) && !match($0, keys: ["all"]) })
-        let allMusicDir = scope.first(where: { match($0, keys: ["all music", "all songs", "所有歌曲", "全部歌曲", "所有音乐", "all audio"]) })
+        let albumDir = scope.first(where: { match($0, ["album", "专辑"]) && !match($0, ["all"]) })
+        let artistDir = scope.first(where: { match($0, ["artist", "艺术家", "歌手"]) && !match($0, ["all"]) })
+        let allMusicDir = scope.first(where: { match($0, ["all music", "all songs", "所有歌曲", "全部歌曲", "所有音乐", "all audio"]) })
         logd("DLNA", "分类: album=\(albumDir?.title ?? "nil") artist=\(artistDir?.title ?? "nil") allMusic=\(allMusicDir?.title ?? "nil")")
 
         // 4) 兜底
@@ -55,7 +55,7 @@ final class DLNAServerAdapter: MusicServerAdapter {
         // 5) 专辑墙
         if let ad = albumDir {
             let list = await browse(objectID: ad.id)
-            let containers = list.filter(\.isContainer)
+            let containers = list.filter { $0.isContainer }
             logd("DLNA", "专辑容器: \(containers.count) 张")
             if containers.isEmpty {
                 let grouped = Dictionary(grouping: list.filter { $0.resURL != nil }) { $0.album ?? "未知专辑" }
@@ -76,7 +76,7 @@ final class DLNAServerAdapter: MusicServerAdapter {
         // 6) 艺术家
         if let ar = artistDir {
             let list = await browse(objectID: ar.id)
-            let containers = list.filter(\.isContainer)
+            let containers = list.filter { $0.isContainer }
             logd("DLNA", "艺术家容器: \(containers.count) 位")
             if !containers.isEmpty { data.artists = containers }
         }
